@@ -925,6 +925,7 @@ def get_runtime_hooks_dir() -> Path:
     hook_code = '''# Auto-generated runtime compatibility hook for ReadAloud AppImage
 import os
 import sys
+import site
 
 # 1. Resolve relocatable AppImage resource bundle
 try:
@@ -944,22 +945,63 @@ try:
 except Exception:
     pass
 
-# 2. Prefer host system numpy/C-extensions when host Python ABI differs from bundled cpython-312
+# 2. Prioritize host system site-packages and dist-packages over bundled C-extensions
 if sys.version_info[:2] != (3, 12):
-    system_paths = [
-        p for p in sys.path
-        if "/usr/lib/python3/dist-packages" in p or "/usr/local/lib/python3" in p
-    ]
-    for sp in reversed(system_paths):
-        if sp in sys.path:
-            sys.path.remove(sp)
-            sys.path.insert(0, sp)
+    host_dirs = []
+    try:
+        user_site = site.getusersitepackages()
+        if os.path.isdir(user_site):
+            host_dirs.append(user_site)
+    except Exception:
+        pass
+
+    try:
+        for sp in getattr(site, "getsitepackages", lambda: [])():
+            if os.path.isdir(sp) and sp not in host_dirs:
+                host_dirs.append(sp)
+    except Exception:
+        pass
+
+    for p in list(sys.path):
+        if ("/dist-packages" in p or "/site-packages" in p) and "readaloud/venv" not in p:
+            if os.path.isdir(p) and p not in host_dirs:
+                host_dirs.append(p)
+
+    for p in reversed(host_dirs):
+        if p in sys.path:
+            sys.path.remove(p)
+        sys.path.insert(0, p)
 '''
     try:
         hook_file.write_text(hook_code, encoding="utf-8")
     except Exception:
         pass
     return runtime_hooks_dir
+
+
+def ensure_host_runtime_compatibility():
+    """If host Python ABI differs from bundled CPython 3.12, ensure required native C-extensions like onnxruntime are present."""
+    if sys.version_info[:2] != (3, 12):
+        try:
+            import onnxruntime  # noqa: F401
+        except ImportError:
+            try:
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "pip",
+                        "install",
+                        "--user",
+                        "--break-system-packages",
+                        "onnxruntime",
+                    ],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                pass
 
 
 def create_desktop_entry(assembled_path: Path):
@@ -989,6 +1031,7 @@ StartupNotify=true
 
 def launch_assembled(assembled_path: Path):
     """Launch the assembled AppImage with relocatable runtime hooks configured."""
+    ensure_host_runtime_compatibility()
     runtime_hooks = get_runtime_hooks_dir()
     create_desktop_entry(assembled_path)
 

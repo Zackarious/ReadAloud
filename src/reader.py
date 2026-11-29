@@ -469,6 +469,18 @@ class Reader():
                     "Synthesis aborted safely."
                 )
 
+            global PiperVoice, SynthesisConfig
+            if PiperVoice is None:
+                try:
+                    from piper import PiperVoice as _PV, SynthesisConfig as _SC
+                    PiperVoice = _PV
+                    SynthesisConfig = _SC
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Piper speech engine could not be loaded: {e}. "
+                        "Please ensure onnxruntime and piper-tts are installed."
+                    ) from e
+
             print(f"[Reader] Loading Piper voice: {voice_id} (espeak_data_dir={load_kwargs.get('espeak_data_dir')})")
             self.p = PiperVoice.load(model_path, config_path, **load_kwargs)
 

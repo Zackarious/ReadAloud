@@ -250,6 +250,23 @@ class TestAppImageLauncher(unittest.TestCase):
         self.assertTrue(ctrl.cancelled)
         self.assertTrue(ctrl.pause_event.is_set())
 
+    def test_get_runtime_hooks_dir(self):
+        with patch.object(appimage_launcher, "get_data_dir", return_value=self.temp_path / "data"):
+            hooks_dir = appimage_launcher.get_runtime_hooks_dir()
+            self.assertTrue(hooks_dir.exists())
+            sitecustomize = hooks_dir / "sitecustomize.py"
+            self.assertTrue(sitecustomize.exists())
+            code = sitecustomize.read_text(encoding="utf-8")
+            self.assertIn("Gio.Resource.load", code)
+            self.assertIn("user_site", code)
+
+    def test_ensure_host_runtime_compatibility_already_satisfied(self):
+        with patch.object(sys, "version_info", (3, 13, 0)), \
+             patch.dict("sys.modules", {"onnxruntime": MagicMock()}):
+            with patch("subprocess.run") as mock_run:
+                appimage_launcher.ensure_host_runtime_compatibility()
+                mock_run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
