@@ -14,14 +14,15 @@ BADGES_DIR = REPO_ROOT / "data" / "badges"
 BADGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def create_badge(filename: Path, icon_type: str, top_text: str, main_text: str):
-    W, H = 290, 82
+def create_badge(filename: Path, icon_type: str, top_text: str, main_text: str, coming_soon: bool = False):
+    bw, bh = 290, 82
+    W, H = (368, 114) if coming_soon else (bw, bh)
     surface = cairo.SVGSurface(str(filename), W, H)
     ctx = cairo.Context(surface)
 
     # 1. Background pill with border
     r = 16
-    x, y, w, h = 1.5, 1.5, W - 3, H - 3
+    x, y, w, h = 1.5, 1.5, bw - 3, bh - 3
     ctx.new_sub_path()
     ctx.arc(x + w - r, y + r, r, -1.5707963, 0)
     ctx.arc(x + w - r, y + h - r, r, 0, 1.5707963)
@@ -192,13 +193,47 @@ def create_badge(filename: Path, icon_type: str, top_text: str, main_text: str):
     ctx.move_to(76, main_y)
     PangoCairo.show_layout(ctx, layout_main)
 
+    # 4. Coming Soon Bubble Overlay
+    if coming_soon:
+        bx, by, bw_cs, bh_cs, br = 194.5, 42.5, 171, 69, 22
+        ctx.new_sub_path()
+        ctx.arc(bx + bw_cs - br, by + br, br, -1.5707963, 0)
+        ctx.arc(bx + bw_cs - br, by + bh_cs - br, br, 0, 1.5707963)
+        ctx.arc(bx + br, by + bh_cs - br, br, 1.5707963, 3.1415926)
+        ctx.arc(bx + br, by + br, br, 3.1415926, 4.7123889)
+        ctx.close_path()
+
+        # Opaque white interior
+        ctx.set_source_rgb(1.0, 1.0, 1.0)
+        ctx.fill_preserve()
+
+        # Crisp green border (#049204)
+        ctx.set_source_rgb(0.015, 0.572, 0.015)
+        ctx.set_line_width(2.5)
+        ctx.stroke()
+
+        # "Coming soon!!!" label
+        layout_cs = PangoCairo.create_layout(ctx)
+        layout_cs.set_text("Coming soon!!!", -1)
+        desc_cs = Pango.FontDescription("Inter, Cantarell, Segoe UI, Sans 16")
+        desc_cs.set_weight(Pango.Weight.MEDIUM)
+        layout_cs.set_font_description(desc_cs)
+        ctx.set_source_rgb(0.015, 0.572, 0.015)
+
+        ink_rect, log_rect = layout_cs.get_pixel_extents()
+        tw, th = log_rect.width, log_rect.height
+        tx = bx + (bw_cs - tw) / 2
+        ty = by + (bh_cs - th) / 2
+        ctx.move_to(tx, ty)
+        PangoCairo.show_layout(ctx, layout_cs)
+
     surface.finish()
 
 
 def main():
     create_badge(BADGES_DIR / "download-windows.svg", "windows", "DOWNLOAD FOR", "Windows (.exe)")
     create_badge(BADGES_DIR / "download-appimage.svg", "appimage", "DOWNLOAD FOR", "Linux (.AppImage)")
-    create_badge(BADGES_DIR / "download-flathub.svg", "flathub", "DOWNLOAD ON", "Flathub")
+    create_badge(BADGES_DIR / "download-flathub.svg", "flathub", "DOWNLOAD ON", "Flathub", coming_soon=True)
     print(f"Generated badges in {BADGES_DIR}")
 
 
