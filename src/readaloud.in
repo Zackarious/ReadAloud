@@ -29,6 +29,21 @@ VERSION = '@VERSION@'
 pkgdatadir = '@pkgdatadir@'
 localedir = '@localedir@'
 
+# Support relocatable AppImage and portable environments
+appdir = os.environ.get('APPDIR')
+if appdir:
+    candidate = os.path.join(appdir, 'usr', 'share', 'readaloud')
+    if os.path.exists(candidate):
+        pkgdatadir = candidate
+    candidate_locale = os.path.join(appdir, 'usr', 'share', 'locale')
+    if os.path.exists(candidate_locale):
+        localedir = candidate_locale
+
+exe_dir = os.path.dirname(os.path.abspath(__file__))
+rel_share = os.path.abspath(os.path.join(exe_dir, '..', 'share', 'readaloud'))
+if not os.path.exists(os.path.join(pkgdatadir, 'readaloud.gresource')) and os.path.exists(rel_share):
+    pkgdatadir = rel_share
+
 sys.path.insert(1, pkgdatadir)
 
 # Support self-contained Debian package venv

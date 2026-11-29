@@ -77,7 +77,12 @@ export GSETTINGS_SCHEMA_DIR="${HERE}/usr/share/glib-2.0/schemas:${GSETTINGS_SCHE
 # Locate Python site-packages dynamically inside the bundle
 PY_SITE=$(find "${HERE}/usr/lib/readaloud/venv/lib" -maxdepth 2 -type d -name "site-packages" | head -n 1)
 if [ -n "$PY_SITE" ]; then
-    export PYTHONPATH="${PY_SITE}:${HERE}/usr/share/readaloud:${PYTHONPATH}"
+    HOST_PY_VER=$(python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>/dev/null || echo "3.12")
+    if [ "$HOST_PY_VER" = "3.12" ]; then
+        export PYTHONPATH="${PY_SITE}:${HERE}/usr/share/readaloud:${PYTHONPATH}"
+    else
+        export PYTHONPATH="${HERE}/usr/share/readaloud:${PYTHONPATH}:${PY_SITE}"
+    fi
 else
     export PYTHONPATH="${HERE}/usr/share/readaloud:${PYTHONPATH}"
 fi

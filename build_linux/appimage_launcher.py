@@ -916,9 +916,56 @@ def assemble_slices(slice1: Path, slice2: Path, dest_path: Path) -> bool:
         return False
 
 
+def get_runtime_hooks_dir() -> Path:
+    """Return ~/.local/share/readaloud/runtime_hooks, creating it and sitecustomize.py."""
+    runtime_hooks_dir = get_data_dir() / "runtime_hooks"
+    runtime_hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_file = runtime_hooks_dir / "sitecustomize.py"
+
+    hook_code = '''# Auto-generated runtime compatibility hook for ReadAloud AppImage
+import os
+import sys
+
+# 1. Resolve relocatable AppImage resource bundle
+try:
+    from gi.repository import Gio
+    _orig_load = Gio.Resource.load
+
+    def _patched_load(path):
+        if not os.path.exists(path):
+            appdir = os.environ.get("APPDIR")
+            if appdir:
+                alt = os.path.join(appdir, "usr", "share", "readaloud", os.path.basename(path))
+                if os.path.exists(alt):
+                    return _orig_load(alt)
+        return _orig_load(path)
+
+    Gio.Resource.load = _patched_load
+except Exception:
+    pass
+
+# 2. Prefer host system numpy/C-extensions when host Python ABI differs from bundled cpython-312
+if sys.version_info[:2] != (3, 12):
+    system_paths = [
+        p for p in sys.path
+        if "/usr/lib/python3/dist-packages" in p or "/usr/local/lib/python3" in p
+    ]
+    for sp in reversed(system_paths):
+        if sp in sys.path:
+            sys.path.remove(sp)
+            sys.path.insert(0, sp)
+'''
+    try:
+        hook_file.write_text(hook_code, encoding="utf-8")
+    except Exception:
+        pass
+    return runtime_hooks_dir
+
+
 def create_desktop_entry(assembled_path: Path):
     """Register desktop entry in ~/.local/share/applications for system menu integration."""
     try:
+        runtime_hooks = get_runtime_hooks_dir()
         apps_dir = Path.home() / ".local" / "share" / "applications"
         apps_dir.mkdir(parents=True, exist_ok=True)
         desktop_file = apps_dir / "im.zackarious.ReadAloud.desktop"
@@ -927,7 +974,7 @@ def create_desktop_entry(assembled_path: Path):
 Name=ReadAloud
 GenericName=Text-to-Speech Reader
 Comment=An elegant, private, offline Text-to-Speech reader
-Exec="{assembled_path}" %U
+Exec=env PYTHONPATH="{runtime_hooks}:$PYTHONPATH" "{assembled_path}" %U
 Icon=im.zackarious.ReadAloud
 Terminal=false
 Type=Application
@@ -940,6 +987,21 @@ StartupNotify=true
         pass
 
 
+def launch_assembled(assembled_path: Path):
+    """Launch the assembled AppImage with relocatable runtime hooks configured."""
+    runtime_hooks = get_runtime_hooks_dir()
+    create_desktop_entry(assembled_path)
+
+    existing_pypath = os.environ.get("PYTHONPATH", "")
+    os.environ["PYTHONPATH"] = (
+        f"{runtime_hooks}:{existing_pypath}"
+        if existing_pypath
+        else str(runtime_hooks)
+    )
+
+    os.execv(str(assembled_path), [str(assembled_path)] + sys.argv[1:])
+
+
 def main():
     appimage_dir = get_appimage_dir()
     data_dir = get_data_dir()
@@ -947,12 +1009,12 @@ def main():
 
     # 1. Check if assembled AppImage already exists
     if is_valid_assembled(assembled_path):
-        os.execv(str(assembled_path), [str(assembled_path)] + sys.argv[1:])
+        launch_assembled(assembled_path)
 
     # Check if an assembled full AppImage is placed next to this launcher
     adjacent_assembled = appimage_dir / f"ReadAloud-{VERSION}-x86_64-full.AppImage"
     if is_valid_assembled(adjacent_assembled):
-        os.execv(str(adjacent_assembled), [str(adjacent_assembled)] + sys.argv[1:])
+        launch_assembled(adjacent_assembled)
 
     # 2. Check for slices
     found_slices = {}
@@ -993,7 +1055,7 @@ def main():
             sys.exit(1)
 
         # Launch the assembled application
-        os.execv(str(assembled_path), [str(assembled_path)] + sys.argv[1:])
+        launch_assembled(assembled_path)
 
     # 4. If all slices are found but not assembled yet
     slice1_path = found_slices[SLICES[0]["name"]]
@@ -1003,8 +1065,7 @@ def main():
     if not success:
         sys.exit(1)
 
-    create_desktop_entry(assembled_path)
-    os.execv(str(assembled_path), [str(assembled_path)] + sys.argv[1:])
+    launch_assembled(assembled_path)
 
 
 if __name__ == "__main__":

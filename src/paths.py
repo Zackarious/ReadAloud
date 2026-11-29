@@ -116,6 +116,9 @@ def get_model_search_paths() -> list[Path]:
 
     # 6. Linux / Debian / Flatpak system directories (safe no-op on Windows)
     if sys.platform != "win32":
+        appdir = os.environ.get("APPDIR")
+        if appdir:
+            add_path(Path(appdir) / "usr" / "share" / "readaloud" / "models")
         add_path(Path("/usr/share/readaloud/models"))
         add_path(Path("/usr/local/share/readaloud/models"))
         add_path(Path("/app/share/readaloud/models"))
@@ -128,7 +131,14 @@ def get_resource_bundle_path() -> Path | None:
     """
     Locates the compiled readaloud.gresource bundle.
     """
-    candidates = [
+    candidates = []
+
+    # Inside AppImage bundle
+    appdir = os.environ.get("APPDIR")
+    if appdir:
+        candidates.append(Path(appdir) / "usr" / "share" / "readaloud" / "readaloud.gresource")
+
+    candidates.extend([
         # Inside PyInstaller bundle
         get_app_dir() / "readaloud.gresource",
         get_executable_dir() / "readaloud.gresource",
@@ -142,7 +152,7 @@ def get_resource_bundle_path() -> Path | None:
         Path("/app/share/readaloud/readaloud.gresource"),
         Path("/usr/share/readaloud/readaloud.gresource"),
         Path("/usr/local/share/readaloud/readaloud.gresource"),
-    ]
+    ])
 
     for candidate in candidates:
         if candidate.is_file():
