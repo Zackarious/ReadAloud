@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64.exe"><img src="data/badges/download-windows.svg" alt="Download for Windows (.exe)" height="56"/></a>
   <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-linux-x86_64.AppImage"><img src="data/badges/download-appimage.svg" alt="Download for Linux (.AppImage)" height="56"/></a>
-  <img src="data/badges/download-flathub.svg" alt="Download on Flathub (Coming Soon)" height="56"/>
+  <img src="data/badges/download-flathub.png" alt="Download on Flathub (Coming Soon)" height="56"/>
 </p>
 
 <p align="center">

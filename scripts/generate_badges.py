@@ -212,13 +212,14 @@ def create_badge(filename: Path, icon_type: str, top_text: str, main_text: str, 
         ctx.set_line_width(2.5)
         ctx.stroke()
 
-        # "Coming soon!!!" label
+        # "Coming soon !" label (Bold Italic)
         layout_cs = PangoCairo.create_layout(ctx)
-        layout_cs.set_text("Coming soon!!!", -1)
-        desc_cs = Pango.FontDescription("Inter, Cantarell, Segoe UI, Sans 16")
-        desc_cs.set_weight(Pango.Weight.MEDIUM)
+        layout_cs.set_text("Coming soon !", -1)
+        desc_cs = Pango.FontDescription("Inter, Cantarell, Segoe UI, Sans Bold Italic 20")
+        desc_cs.set_weight(Pango.Weight.BOLD)
+        desc_cs.set_style(Pango.Style.ITALIC)
         layout_cs.set_font_description(desc_cs)
-        ctx.set_source_rgb(0.015, 0.572, 0.015)
+        ctx.set_source_rgb(0.015, 0.45, 0.015)
 
         ink_rect, log_rect = layout_cs.get_pixel_extents()
         tw, th = log_rect.width, log_rect.height
