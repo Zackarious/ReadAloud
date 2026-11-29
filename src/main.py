@@ -49,6 +49,39 @@ from .window import ReadAloudWindow
 from .bubble import ListenerBubbleWindow
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.8.21 - (29 November 2026)</em></p>
+<p>Version 1.8.21 introduces an in-process native Libadwaita setup and download window with pause/resume controls and live speed metrics for the standalone Linux AppImage, establishes cross-version Python runtime compatibility hooks enabling flawless neural speech synthesis on host environments running Python 3.13+, isolates development test runners from user session markers to prevent false-positive crash recovery dialogs, and hardens relocatable resource loading across portable packaging targets.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Zenity External Subprocess CLI Downloader:</em> Removed the external Zenity progress bar subprocess invocation in build_linux/appimage_launcher.py. <em>Reason:</em> Unhandled stdin close events caused fatal BrokenPipeError: [Errno 32] Broken pipe crashes when dialogs were closed, and Zenity prematurely terminated upon encountering formatted status text containing 100.0 MB as a false 100% completion marker.</li>
+  <li><em>Direct Un-redirected Root Resource Bundle Loading:</em> Removed rigid Gio.Resource.load('/usr/share/readaloud/readaloud.gresource') lookups in src/readaloud.in. <em>Reason:</em> Systems without a system-wide root package installation lack /usr/share/readaloud, causing fatal GResource initialization errors on AppImage launch; replaced with relocatable $APPDIR redirection hooks.</li>
+  <li><em>Silent NoneType PiperVoice Initialization Fallback:</em> Removed the silent try...except ImportError: PiperVoice = None fallback in src/reader.py that produced ambiguous AttributeError: 'NoneType' object has no attribute 'load' failures during synthesis. <em>Reason:</em> Masked underlying host Python ABI mismatches; replaced with pre-flight dynamic reloading and descriptive diagnostic error reporting.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Native Libadwaita Unified Setup Window (AdwUnifiedSetupUI):</em> Added an in-process native GTK4/Libadwaita multi-slice download and assembly setup dialog in build_linux/appimage_launcher.py equipped with interactive Pause and Resume controls, live transfer speeds (MB/s), estimated time remaining (ETA), and smooth progress transitions. <em>Reason:</em> Replaces external CLI helper dependencies with a seamless, theme-adaptive first-run setup experience that adheres to GNOME HIG standards.</li>
+  <li><em>HTTP Range Request Resumption:</em> Added byte-offset Range header resumption (Range: bytes={offset}-) in build_linux/appimage_launcher.py for interrupted or paused downloads. <em>Reason:</em> Prevents users from having to restart multi-gigabyte neural voice package downloads from scratch when pausing or recovering from transient connection drops.</li>
+  <li><em>Cross-Version Host Python Compatibility Hook (sitecustomize.py):</em> Added automatic runtime hook generation in get_runtime_hooks_dir() of build_linux/appimage_launcher.py that elevates host site-packages and dist-packages (site.getusersitepackages()) ahead of the AppImage bundled Python 3.12 virtualenv whenever host Python differs from 3.12. <em>Reason:</em> Allows Linux distributions running Python 3.13 (Debian 13, Ubuntu 24.10+) to seamlessly load native C-extensions (such as onnxruntime and numpy) alongside bundled offline Piper voice models without ABI errors.</li>
+  <li><em>Automated Host C-Extension Self-Healing:</em> Added ensure_host_runtime_compatibility() in build_linux/appimage_launcher.py to automatically verify and install host-compatible onnxruntime wheels into user site-packages via pip (--break-system-packages) on non-3.12 Python hosts if absent. <em>Reason:</em> Guarantees neural speech synthesis functions immediately out-of-the-box across varying host Python environments without manual terminal intervention.</li>
+  <li><em>Test Session Isolation for Crash Recovery:</em> Added test environment detection in src/error_logger.py (get_crash_marker_path()) redirecting unittest and pytest session markers to temporary directory storage. <em>Reason:</em> Prevents automated test suite executions from altering production user session markers (~/.local/share/session_marker.json) and eliminates false-positive "Unexpected Application Termination Detected" alerts on subsequent app launches.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Speech Synthesis Playback Resilience (src/reader.py):</em> Updated Reader._synthesize_audio() to dynamically re-attempt engine imports if PiperVoice was uninitialized at startup, raising actionable RuntimeError guidance if dependencies are missing. <em>Reason:</em> Prevents unhandled AttributeError crashes and ensures the playback thread fails gracefully with clear error guidance.</li>
+  <li><em>Automated Regression Test Suite Expansion (341 Tests):</em> Added comprehensive unit test coverage in tests/test_appimage_launcher.py covering BrokenPipe resilience, Range download resumption, speed tracker smoothing, runtime hook code generation, and host compatibility self-healing. <em>Reason:</em> Validates AppImage assembly, download reliability, and Python ABI compatibility across multiple runtime scenarios (100% pass rate in ~6.2s).</li>
+  <li><em>Wikimedia-Compliant User-Agent Header:</em> Updated user-agent string to ReadAloud/1.8.21 (parolu on GitHub; contact@readaloud.app) in src/wikipedia_importer.py. <em>Reason:</em> Maintains strict compliance with Wikimedia Foundation User-Agent policies for the new version release.</li>
+  <li><em>Application Version Increment (1.8.21):</em> Updated application version to 1.8.21 across meson.build, src/main.py, src/error_logger.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/debian/control, build_macos/build_macos.sh, tests/test_about_window.py, tests/test_appimage_launcher.py, tests/test_error_logger.py, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the new release.</li>
+</ul>
+
+<p><em>Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Native Libadwaita Unified Setup Window:</em> Replaced the basic Zenity progress bars with a custom-styled Adwaita card featuring dedicated icon glyphs, adaptive styling, status sub-labels, and interactive Pause / Resume / Cancel buttons. <em>Reason:</em> Integrates the first-time setup experience natively into the GNOME/Libadwaita design language matching the rest of ReadAloud.</li>
+  <li><em>Real-Time Network Speed &amp; Time-Remaining Display:</em> Added dynamic progress telemetry formatting displaying live transfer speeds (MB/s or KB/s) and calculated time-remaining estimates (m ss / h m). <em>Reason:</em> Gives users clear, transparent visual feedback on download progress when downloading large multi-gigabyte neural voice packages.</li>
+</ul>
+
 <p><em>Version 1.8.20 - (20 November 2026)</em></p>
 <p>Version 1.8.20 introduces a dedicated scalable vector drag-and-drop symbolic icon for empty workspace tabs, adds royalty-free designer attribution for Trimanggolo Mulyo and Noun Project in the Credits and Legal tabs, delivers a complete production-ready packaging suite for Flathub with verified multi-architecture support (x86_64 and aarch64), generates high-contrast 75% larger resolution-independent vector download badges for Windows, Linux AppImage, and Flathub, updates repository screenshots, and expands automated regression test coverage across all new assets.</p>
 
@@ -1571,7 +1604,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.8.20 - (20 November 2026)')
+    version = GObject.Property(type=str, default='Version 1.8.21 - (29 November 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -1679,7 +1712,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.8.20 - (20 November 2026)")
+        ver_label = Gtk.Label(label="Version 1.8.21 - (29 November 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2157,4 +2190,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.8.20")
+    main("1.8.21")

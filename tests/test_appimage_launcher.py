@@ -63,7 +63,7 @@ class TestAppImageLauncher(unittest.TestCase):
         appimage_dir.mkdir()
         data_dir.mkdir()
 
-        slice_name = "ReadAloud-1.8.20-linux-x86_64.AppImage.001"
+        slice_name = "ReadAloud-1.8.21-linux-x86_64.AppImage.001"
 
         # Initially missing
         found = appimage_launcher.find_slice(slice_name, appimage_dir, data_dir)
@@ -115,7 +115,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_success_with_broken_pipe_zenity(self):
         """Ensure BrokenPipeError on zenity stdin close or write does not crash download."""
-        dest_file = self.temp_path / "ReadAloud-1.8.20-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.8.21-linux-x86_64.AppImage.001"
         payload = b"DOWNLOADED_SLICE_DATA_1234567890"
 
         # Mock urllib response
@@ -151,7 +151,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_cancelled_by_user(self):
         """Ensure user cancelling zenity stops download cleanly and removes temp file."""
-        dest_file = self.temp_path / "ReadAloud-1.8.20-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.8.21-linux-x86_64.AppImage.001"
 
         mock_response = MagicMock()
         mock_response.headers = {"content-length": "1000000"}

@@ -18,7 +18,7 @@ import urllib.error
 import subprocess
 from pathlib import Path
 
-VERSION = "1.8.20"
+VERSION = "1.8.21"
 REPO_URL = "https://github.com/Zackarious/ReadAloud"
 RELEASE_TAG = f"v{VERSION}"
 DOWNLOAD_BASE_URL = f"{REPO_URL}/releases/download/{RELEASE_TAG}"
