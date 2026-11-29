@@ -32,6 +32,10 @@ Unlike conventional cloud-based voice assistants and commercial speech tools, Re
 
 ReadAloud is proud to be free and open-source software, licensed under the GNU General Public License v3.0. There are no subscriptions, no recurring fees, no locked paywalls, and no artificial daily usage limits. Transparent by design, the entire source code is openly audited and maintained by the community on GitHub at [https://github.com/Zackarious/ReadAloud](https://github.com/Zackarious/ReadAloud). Whether you are proofreading drafts, studying long articles, creating audio notes, or enhancing accessibility on Windows or Linux, ReadAloud offers an ethical, dependable, and always-accessible speech companion that forever puts your personal privacy and freedom first.
 
+<p align="center">
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64.exe"><strong>📥 Download ReadAloud for Windows (ReadAloud-1.8.21-Windows-Setup-x64.exe)</strong></a>
+</p>
+
 ---
 
 ## 📸 Screenshots & Feature Walkthrough
