@@ -177,7 +177,12 @@ def show_error_dialog(title: str, message: str):
 def download_file_with_progress(url: str, dest_path: Path, label: str) -> bool:
     """Download a file with visual progress reporting (Zenity or CLI)."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = dest_path.with_suffix(".tmp")
+    temp_path = dest_path.parent / f"{dest_path.name}.tmp"
+    if temp_path.exists():
+        try:
+            temp_path.unlink()
+        except Exception:
+            pass
 
     headers = {"User-Agent": f"ReadAloud-Launcher/{VERSION} (Linux x86_64; automated-downloader)"}
     req = urllib.request.Request(url, headers=headers)
@@ -211,6 +216,14 @@ def download_file_with_progress(url: str, dest_path: Path, label: str) -> bool:
 
             with open(temp_path, "wb") as f_out:
                 while True:
+                    # Check if Zenity was closed or cancelled by the user
+                    if zenity_proc:
+                        poll_status = zenity_proc.poll()
+                        if poll_status is not None:
+                            if poll_status != 0:
+                                raise KeyboardInterrupt("Download cancelled by user.")
+                            zenity_proc = None
+
                     chunk = response.read(block_size)
                     if not chunk:
                         break
@@ -218,24 +231,34 @@ def download_file_with_progress(url: str, dest_path: Path, label: str) -> bool:
                     downloaded += len(chunk)
 
                     if total_size > 0:
-                        pct = int((downloaded / total_size) * 100)
+                        pct = min(100, int((downloaded / total_size) * 100))
                         mb_done = downloaded / (1024 * 1024)
                         mb_total = total_size / (1024 * 1024)
                         status_str = f"Downloading {label}...\n{mb_done:.1f} MB of {mb_total:.1f} MB ({pct}%)"
 
                         if zenity_proc and zenity_proc.stdin:
                             try:
-                                zenity_proc.stdin.write(f"{pct}\n")
                                 zenity_proc.stdin.write(f"# {status_str}\n")
+                                zenity_proc.stdin.write(f"{pct}\n")
                                 zenity_proc.stdin.flush()
                             except (BrokenPipeError, OSError):
-                                pass
+                                if zenity_proc.poll() is not None and zenity_proc.returncode != 0:
+                                    raise KeyboardInterrupt("Download cancelled by user.")
+                                zenity_proc = None
                         else:
                             print(f"\r[{label}] {mb_done:.1f}/{mb_total:.1f} MB ({pct}%)", end="", flush=True)
 
-        if zenity_proc and zenity_proc.stdin:
-            zenity_proc.stdin.close()
-            zenity_proc.wait()
+        if zenity_proc:
+            if zenity_proc.stdin:
+                try:
+                    zenity_proc.stdin.close()
+                except Exception:
+                    pass
+            try:
+                zenity_proc.wait(timeout=2)
+            except Exception:
+                pass
+            zenity_proc = None
 
         if not use_zenity:
             print()
@@ -243,6 +266,20 @@ def download_file_with_progress(url: str, dest_path: Path, label: str) -> bool:
         # Atomic rename upon completion
         temp_path.replace(dest_path)
         return True
+
+    except KeyboardInterrupt:
+        if zenity_proc:
+            try:
+                zenity_proc.kill()
+            except Exception:
+                pass
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except Exception:
+                pass
+        show_info_dialog("ReadAloud Downloader", f"Download of {dest_path.name} was cancelled.")
+        return False
 
     except Exception as e:
         if zenity_proc:
@@ -266,7 +303,12 @@ def download_file_with_progress(url: str, dest_path: Path, label: str) -> bool:
 def assemble_slices(slice1: Path, slice2: Path, dest_path: Path) -> bool:
     """Concatenate slice 1 and slice 2 into the target AppImage."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = dest_path.with_suffix(".assembling")
+    temp_path = dest_path.parent / f"{dest_path.name}.assembling"
+    if temp_path.exists():
+        try:
+            temp_path.unlink()
+        except Exception:
+            pass
 
     use_zenity = bool(shutil.which("zenity") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")))
     zenity_proc = None
@@ -296,22 +338,48 @@ def assemble_slices(slice1: Path, slice2: Path, dest_path: Path) -> bool:
             for s_path in (slice1, slice2):
                 with open(s_path, "rb") as f_in:
                     while True:
+                        if zenity_proc:
+                            poll_status = zenity_proc.poll()
+                            if poll_status is not None:
+                                if poll_status != 0:
+                                    raise KeyboardInterrupt("Assembly cancelled by user.")
+                                zenity_proc = None
+
                         buf = f_in.read(block_size)
                         if not buf:
                             break
                         f_out.write(buf)
 
         if zenity_proc:
+            if zenity_proc.stdin:
+                try:
+                    zenity_proc.stdin.close()
+                except Exception:
+                    pass
             try:
-                zenity_proc.stdin.close()
-                zenity_proc.wait()
+                zenity_proc.wait(timeout=2)
             except Exception:
                 pass
+            zenity_proc = None
 
         # Make executable
         os.chmod(temp_path, 0o755)
         temp_path.replace(dest_path)
         return True
+
+    except KeyboardInterrupt:
+        if zenity_proc:
+            try:
+                zenity_proc.kill()
+            except Exception:
+                pass
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except Exception:
+                pass
+        show_info_dialog("ReadAloud Assembly", "Assembly of runtime was cancelled.")
+        return False
 
     except Exception as e:
         if zenity_proc:

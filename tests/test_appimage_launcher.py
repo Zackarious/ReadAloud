@@ -113,6 +113,97 @@ class TestAppImageLauncher(unittest.TestCase):
             resolved_dir = appimage_launcher.get_appimage_dir()
             self.assertEqual(resolved_dir, dummy_appimage.parent)
 
+    def test_download_file_with_progress_success_with_broken_pipe_zenity(self):
+        """Ensure BrokenPipeError on zenity stdin close or write does not crash download."""
+        dest_file = self.temp_path / "ReadAloud-1.8.20-linux-x86_64.AppImage.001"
+        payload = b"DOWNLOADED_SLICE_DATA_1234567890"
+
+        # Mock urllib response
+        mock_response = MagicMock()
+        mock_response.headers = {"content-length": str(len(payload))}
+        # read() returns payload on first call, empty on second
+        mock_response.read.side_effect = [payload, b""]
+        mock_response.__enter__.return_value = mock_response
+
+        # Mock zenity process that throws BrokenPipeError on stdin.close()
+        mock_zenity = MagicMock()
+        mock_zenity.poll.return_value = None
+        mock_zenity.stdin.write.return_value = None
+        mock_zenity.stdin.flush.return_value = None
+        mock_zenity.stdin.close.side_effect = BrokenPipeError(32, "Broken pipe")
+
+        with patch("shutil.which", return_value="/usr/bin/zenity"), \
+             patch.dict(os.environ, {"DISPLAY": ":0"}), \
+             patch("subprocess.Popen", return_value=mock_zenity), \
+             patch("urllib.request.urlopen", return_value=mock_response):
+            success = appimage_launcher.download_file_with_progress(
+                "https://example.com/slice.001",
+                dest_file,
+                "Part 1 Data Slice"
+            )
+
+        self.assertTrue(success)
+        self.assertTrue(dest_file.exists())
+        self.assertEqual(dest_file.read_bytes(), payload)
+        # Ensure temp file was cleaned up / renamed
+        temp_file = self.temp_path / f"{dest_file.name}.tmp"
+        self.assertFalse(temp_file.exists())
+
+    def test_download_file_with_progress_cancelled_by_user(self):
+        """Ensure user cancelling zenity stops download cleanly and removes temp file."""
+        dest_file = self.temp_path / "ReadAloud-1.8.20-linux-x86_64.AppImage.001"
+
+        mock_response = MagicMock()
+        mock_response.headers = {"content-length": "1000000"}
+        mock_response.read.return_value = b"CHUNK_DATA"
+        mock_response.__enter__.return_value = mock_response
+
+        # Mock zenity process that was cancelled by user (returncode 1)
+        mock_zenity = MagicMock()
+        mock_zenity.poll.return_value = 1
+        mock_zenity.returncode = 1
+
+        with patch("shutil.which", return_value="/usr/bin/zenity"), \
+             patch.dict(os.environ, {"DISPLAY": ":0"}), \
+             patch("subprocess.Popen", return_value=mock_zenity), \
+             patch("urllib.request.urlopen", return_value=mock_response), \
+             patch("appimage_launcher.show_info_dialog") as mock_info:
+            success = appimage_launcher.download_file_with_progress(
+                "https://example.com/slice.001",
+                dest_file,
+                "Part 1 Data Slice"
+            )
+
+        self.assertFalse(success)
+        self.assertFalse(dest_file.exists())
+        temp_file = self.temp_path / f"{dest_file.name}.tmp"
+        self.assertFalse(temp_file.exists())
+        mock_info.assert_called_once()
+
+    def test_assemble_slices_cancelled_by_user(self):
+        """Ensure user cancelling zenity during assembly cleans up and exits cleanly."""
+        slice1 = self.temp_path / "part.001"
+        slice2 = self.temp_path / "part.002"
+        dest = self.temp_path / "assembled.AppImage"
+        slice1.write_bytes(b"DATA1")
+        slice2.write_bytes(b"DATA2")
+
+        mock_zenity = MagicMock()
+        mock_zenity.poll.return_value = 1
+        mock_zenity.returncode = 1
+
+        with patch("shutil.which", return_value="/usr/bin/zenity"), \
+             patch.dict(os.environ, {"DISPLAY": ":0"}), \
+             patch("subprocess.Popen", return_value=mock_zenity), \
+             patch("appimage_launcher.show_info_dialog") as mock_info:
+            success = appimage_launcher.assemble_slices(slice1, slice2, dest)
+
+        self.assertFalse(success)
+        self.assertFalse(dest.exists())
+        temp_assembling = self.temp_path / f"{dest.name}.assembling"
+        self.assertFalse(temp_assembling.exists())
+        mock_info.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
