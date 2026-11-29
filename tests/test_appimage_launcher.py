@@ -204,6 +204,52 @@ class TestAppImageLauncher(unittest.TestCase):
         self.assertFalse(temp_assembling.exists())
         mock_info.assert_called_once()
 
+    def test_format_helpers(self):
+        self.assertEqual(appimage_launcher.format_bytes(500), "500 B")
+        self.assertEqual(appimage_launcher.format_bytes(1024), "1 KB")
+        self.assertEqual(appimage_launcher.format_bytes(10 * 1024 * 1024), "10.0 MB")
+        self.assertEqual(appimage_launcher.format_bytes(1887436800), "1.76 GB")
+
+        self.assertEqual(appimage_launcher.format_speed(0), "0 KB/s")
+        self.assertEqual(appimage_launcher.format_speed(15 * 1024 * 1024), "15.0 MB/s")
+
+        self.assertEqual(appimage_launcher.format_eta(0, 1000), "--")
+        self.assertEqual(appimage_launcher.format_eta(1000, 0), "--")
+        self.assertEqual(appimage_launcher.format_eta(50 * 1024, 10 * 1024), "5s")
+        self.assertEqual(appimage_launcher.format_eta(125 * 1024, 1024), "2m 05s")
+        self.assertEqual(appimage_launcher.format_eta(7200 * 1024, 1024), "2h 0m")
+
+    def test_speed_tracker(self):
+        tracker = appimage_launcher.SpeedTracker(smoothing=0.5)
+        # Advance time by mock
+        tracker.last_time = 1000.0
+        tracker.last_bytes = 0
+        with patch("time.time", return_value=1001.0):
+            speed = tracker.update(10 * 1024 * 1024)
+            self.assertAlmostEqual(speed, 10 * 1024 * 1024, delta=100)
+
+    def test_setup_controller_pause_resume_cancel(self):
+        mock_ui = MagicMock()
+        missing = [{"name": "slice.001", "label": "Part 1"}]
+        found = {}
+        dest = self.temp_path / "assembled.AppImage"
+        ctrl = appimage_launcher.SetupController(mock_ui, missing, found, self.temp_path, dest)
+
+        self.assertFalse(ctrl.paused)
+        self.assertFalse(ctrl.cancelled)
+
+        ctrl.pause()
+        self.assertTrue(ctrl.paused)
+        self.assertFalse(ctrl.pause_event.is_set())
+
+        ctrl.resume()
+        self.assertFalse(ctrl.paused)
+        self.assertTrue(ctrl.pause_event.is_set())
+
+        ctrl.cancel()
+        self.assertTrue(ctrl.cancelled)
+        self.assertTrue(ctrl.pause_event.is_set())
+
 
 if __name__ == "__main__":
     unittest.main()
