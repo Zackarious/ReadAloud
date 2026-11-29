@@ -47,12 +47,13 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/01-drag-drop-importer.png" alt="Drag and Drop Document Importer" width="700"/>
 </p>
 
-*The main window presents an intuitive document dropzone with quick-action buttons, allowing users to effortlessly drag and drop reading materials to start listening without manual file browsing.*
+Getting started with ReadAloud is as simple as dragging and dropping your reading material right into the main window. Whether you want to listen to a favorite e-book, a PDF document, or a simple text note, you can drop it straight into the app and start listening immediately—no digging through folders or complicated menus required.
 
-- **Multi-Format Document Dropzone**: Seamlessly drag and drop `.txt`, `.md`, `.pdf`, or `.epub` files directly into ReadAloud to import them into working tabs.
-- **Smart Book Chapter Extraction**: Automatically breaks EPUB and multi-chapter documents into distinct, navigable tabs.
-- **Syntax & Symbol Cleansing**: Automatically strips distracting brackets, pipes, markdown hashes, and asterisks so the Piper neural speech engine reads pure, natural language.
-- **Adaptive Window Controls**: Features standardized `:minimize,maximize,close` window controls, dedicated headerbar buttons, and font zoom capsule for instant one-click actions across all desktop environments.
+If you love listening to longer reads, ReadAloud keeps everything neatly organized for you. When you open an e-book or a multi-chapter document, the app automatically splits each chapter into its own tab. This makes it effortless to jump between chapters, keep your place, and move through even the longest books without losing track.
+
+To make sure your listening experience sounds as natural as possible, ReadAloud quietly cleans up your text behind the scenes. It automatically filters out distracting formatting symbols and stray characters before reading aloud, so you only hear smooth, clear speech rather than awkward interruptions.
+
+The interface is designed to feel right at home on any computer. With familiar window buttons, quick-access controls at the top, and an easy way to adjust the text size with a single click, ReadAloud stays out of your way so you can sit back, relax, and enjoy your reading.
 
 ---
 
@@ -61,12 +62,13 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/05-active-playback-word-highlighting.png" alt="Active Speech Playback and Real-Time Word Highlighting" width="700"/>
 </p>
 
-*During audio playback, each spoken word is dynamically highlighted in signature yellow while playback controls coordinate state transitions, allowing users to effortlessly follow along visually as they listen.*
+Following along with your reading is effortless thanks to ReadAloud's real-time word highlighting. As the app speaks, each word lights up in a bright, easy-to-see yellow, and the page smoothly scrolls on its own to keep your place right in view. Whether you are studying, proofreading, or simply enjoying a good story, your eyes and ears stay perfectly in sync.
 
-- **Synchronized Real-Time Word Highlighting**: High-contrast, dynamic highlighting tracks every spoken word in real-time and auto-scrolls to keep active text in view.
-- **Signature Highlight Yellow Playback Buttons**: Primary controls (`Open Text File`, `Read Text`, `Pause`, `Stop`) are recoloured in `#f6d32d` to match the reader's active text highlight aesthetic.
-- **Intelligent Sentence Segmentation**: Smooths PDF multi-column line breaks and joins hyphenated words, while guarding abbreviations (`Dr.`, `Mr.`, `e.g.`) and numerical values from premature pauses.
-- **Automatic Paragraph Gap Separation**: Enforces clean `\n\n` empty line gaps between paragraphs, providing generous vertical separation that makes long articles effortless to follow during audio synthesis.
+The playback controls are designed to match this clean, focused look. Your main buttons—Open, Play, Pause, and Stop—share the same signature yellow accent, making them instantly recognizable and easy to find whenever you want to pause for a break or jump back into your text.
+
+Behind the scenes, ReadAloud works hard to make sure the narration flows naturally. It automatically smooths out awkward line breaks from multi-column PDFs and reconnects words split across lines. It is also smart enough to recognize common abbreviations like "Dr." or "Mr." as well as numbers, so you won't hear unnatural pauses in the middle of a sentence.
+
+Even long articles and dense documents are comfortable to read along with. ReadAloud automatically adds generous, clean spacing between paragraphs, giving your eyes plenty of breathing room and making it easy to follow the text from start to finish.
 
 ---
 
@@ -75,11 +77,11 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/07-speech-generation-countdown-hud.png" alt="Real-Time Speech Generation Countdown HUD" width="700"/>
 </p>
 
-*While on-device neural speech is being synthesized, a sleek translucent progress HUD provides real-time percentage completion and an estimated seconds countdown, reassuring users with precise feedback and immediate cancellation control.*
+You will never be left guessing how long your audio will take to get ready. While ReadAloud prepares your text for playback, a clean, see-through status display appears on screen with a live percentage and a simple countdown in seconds, so you always know exactly how soon listening will begin.
 
-- **Live Percentage & Countdown**: Displays real-time synthesis percentage and remaining time estimation (e.g. `Generating audio: 42% (~2s remaining)`).
-- **Animated Activity Spinner**: Smooth loading spinner and progress indicator provide instant visual confirmation that audio processing is active.
-- **One-Click Cancellation**: Click "Cancel" at any time to immediately abort speech synthesis and restore the workspace.
+Alongside the countdown, a smooth loading spinner and progress bar give you clear visual confirmation that the app is actively working on your document. Even when preparing longer pages, the display keeps you informed at a glance without getting in the way.
+
+If you change your mind or accidentally select the wrong passage, you are always in control. Just click the Cancel button at any time to stop preparing the audio right away and return straight to your text.
 
 ---
 
@@ -88,11 +90,11 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/08-neural-voice-library-selector.png" alt="Neural Voice Selection Menu" width="700"/>
 </p>
 
-*The voice selector menu showcases diverse neural voices with clear speed and quality annotations, empowering users to tailor vocal timbre and generation speed to match their listening preferences.*
+Finding a voice you actually enjoy listening to makes all the difference. ReadAloud comes with a handpicked collection of natural-sounding voices across different genders and speaking styles, so whether you want a calm narrator for a novel or a crisp, clear voice for your study notes, it is easy to find the right fit.
 
-- **Diverse Voice Models**: Seamlessly choose from a curated catalog of natural-sounding neural voices across genders and styles.
-- **Calibrated Quality Profiles**: Easily distinguish between Low, Medium, and High quality models optimized for speech generation speed versus acoustic fidelity.
-- **Instant Live Switching**: Change the active narrator voice on the fly with automatic persistence for subsequent reading sessions.
+Each voice in the menu is clearly labeled so you can choose what matters most to you in the moment. Pick a faster option when you want your audio ready almost instantly, a higher-quality voice for the richest, most lifelike sound, or a balanced middle option that gives you the best of both worlds.
+
+Best of all, you can switch narrators on the fly whenever you feel like a change. Once you land on a favorite, ReadAloud automatically remembers your choice, so your preferred voice is always ready to go the next time you open the app.
 
 ---
 
@@ -101,10 +103,9 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/09-language-accent-selector.png" alt="Language and Regional Accent Selector" width="700"/>
 </p>
 
-*The regional dialect selector lets users switch between British and American English pronunciation profiles, ensuring natural and culturally familiar phonetic inflection for any document.*
+Everyone has their own preference for how a narrator should sound. ReadAloud lets you easily switch between British English and American English accents, so you can listen to your documents in the voice style that feels most natural and familiar to you.
 
-- **Multi-Dialect Accents**: Toggle between British English (`English (UK)`) and American English (`English (US)`) voice packs.
-- **Phonetic Naturalness**: Automatically selects region-appropriate phoneme mappings and stress patterns for smooth, natural narration.
+When you pick a regional accent, the app automatically adjusts pronunciation, rhythm, and emphasis to match. The result is smooth, authentic narration that sounds right at home—no matter what you are reading.
 
 ---
 
@@ -113,10 +114,9 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/10-speech-speed-selector.png" alt="Calibrated Speech Speed Controls" width="700"/>
 </p>
 
-*The speech speed menu allows listeners to adjust narration pacing from deliberate slower study speeds to rapid reading rates, boosting productivity and learning comprehension.*
+Listen at whatever pace suits your day. Whether you want to slow things down to carefully absorb study material or speed through a long article to save time, ReadAloud gives you five simple speed options to choose from: Slower, Slow, Normal, Fast, and Super Fast.
 
-- **Five Calibrated Speeds**: Choose from `Slower`, `Slow`, `Normal`, `Fast`, and `Super Fast` speeds.
-- **Pitch-Preserving Pacing**: Maintains natural voice pitch and timbre across all playback speeds without distorted chipmunk or robotic artifacts.
+Even when you turn the speed up or down, the narrator's voice stays clear and lifelike. ReadAloud keeps the natural tone of the voice intact across every setting, so you never have to deal with distorted, robotic, or "chipmunk" audio.
 
 ---
 
@@ -125,10 +125,9 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
   <img src="data/screenshots/11-multi-tab-audio-playback.png" alt="Multi-Tab Reading and Alternate Voice Playback" width="700"/>
 </p>
 
-*Synchronized real-time word highlighting guides the listener through rich historical documents with full multi-tab navigation, helping readers retain complex texts with combined visual and auditory immersion.*
+Reading more than one thing at a time is effortless with built-in tab support. You can keep several documents, online articles, or book chapters open side by side, making it easy to jump between different topics without ever losing your place.
 
-- **Independent Multi-Tab Reading**: Maintain multiple reading documents, Wikipedia articles, or book chapters simultaneously across tabs.
-- **Distraction-Free Visual Focus**: High-contrast active word highlighting keeps readers oriented in dense literature and long-form articles.
+Combined with clear, high-contrast word highlighting, staying focused on dense or detailed writing becomes much easier. By letting you see and hear each word together in a clean, distraction-free space, ReadAloud helps you stay engaged and get more out of complex reads.
 
 ---
 
