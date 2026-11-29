@@ -73,6 +73,8 @@ def get_crash_marker_path() -> Path:
     Returns the path where session_marker.json is stored.
     Stored in the writable user data directory.
     """
+    if "pytest" in sys.modules or "unittest" in sys.modules or os.environ.get("READALOUD_TEST_MODE"):
+        return Path(tempfile.gettempdir()) / "readaloud_test_session_marker.json"
     try:
         from .paths import get_user_data_dir
         user_dir = get_user_data_dir()
