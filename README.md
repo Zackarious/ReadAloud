@@ -44,7 +44,7 @@ ReadAloud is proud to be free and open-source software, licensed under the GNU G
 
 #### 1. Document Importer & Dropzone
 <p align="center">
-  <img src="data/screenshots/01-drag-drop-importer.png" alt="Drag and Drop Document Importer" width="700"/>
+  <img src="data/screenshots/01-drag-drop-importer.png" alt="Drag and Drop Document Importer" width="560"/>
 </p>
 
 Getting started with ReadAloud is as simple as dragging and dropping your reading material right into the main window. Whether you want to listen to a favorite e-book, a PDF document, or a simple text note, you can drop it straight into the app and start listening immediately—no digging through folders or complicated menus required.
@@ -59,7 +59,7 @@ The interface is designed to feel right at home on any computer. With familiar w
 
 #### 2. Synchronized Speech Playback & Word Highlighting
 <p align="center">
-  <img src="data/screenshots/05-active-playback-word-highlighting.png" alt="Active Speech Playback and Real-Time Word Highlighting" width="700"/>
+  <img src="data/screenshots/05-active-playback-word-highlighting.png" alt="Active Speech Playback and Real-Time Word Highlighting" width="560"/>
 </p>
 
 Following along with your reading is effortless thanks to ReadAloud's real-time word highlighting. As the app speaks, each word lights up in a bright, easy-to-see yellow, and the page smoothly scrolls on its own to keep your place right in view. Whether you are studying, proofreading, or simply enjoying a good story, your eyes and ears stay perfectly in sync.
@@ -74,7 +74,7 @@ Even long articles and dense documents are comfortable to read along with. ReadA
 
 #### 3. Progressive Streaming Playback & Real-Time Generation HUD
 <p align="center">
-  <img src="data/screenshots/07-speech-generation-countdown-hud.png" alt="Real-Time Speech Generation Countdown HUD" width="700"/>
+  <img src="data/screenshots/07-speech-generation-countdown-hud.png" alt="Real-Time Speech Generation Countdown HUD" width="560"/>
 </p>
 
 Interactive reading starts almost instantaneously—ReadAloud synthesizes the opening sentence first and begins speaking right away (typically in under half a second) while preparing the rest of your document smoothly in the background. When exporting full audio files (or preparing heavy voice models on slower hardware), a clean, see-through status display appears on screen with a live percentage and a simple countdown in seconds, so you always know how soon the task will finish.
@@ -87,7 +87,7 @@ If you change your mind or select the wrong passage, you are always in control. 
 
 #### 4. High-Fidelity Neural Voice Library & Model Selector
 <p align="center">
-  <img src="data/screenshots/08-neural-voice-library-selector.png" alt="Neural Voice Selection Menu" width="700"/>
+  <img src="data/screenshots/08-neural-voice-library-selector.png" alt="Neural Voice Selection Menu" width="560"/>
 </p>
 
 Finding a voice you actually enjoy listening to makes all the difference. ReadAloud comes with a handpicked collection of natural-sounding voices across different genders and speaking styles, so whether you want a calm narrator for a novel or a crisp, clear voice for your study notes, it is easy to find the right fit.
@@ -100,7 +100,7 @@ Best of all, you can switch narrators on the fly whenever you feel like a change
 
 #### 5. Multi-Language & Regional Accent Selector
 <p align="center">
-  <img src="data/screenshots/09-language-accent-selector.png" alt="Language and Regional Accent Selector" width="700"/>
+  <img src="data/screenshots/09-language-accent-selector.png" alt="Language and Regional Accent Selector" width="560"/>
 </p>
 
 Everyone has their own preference for how a narrator should sound. ReadAloud lets you easily switch between British English and American English accents, so you can listen to your documents in the voice style that feels most natural and familiar to you.
@@ -111,7 +111,7 @@ When you pick a regional accent, the app automatically adjusts pronunciation, rh
 
 #### 6. Calibrated Speech Speed Controls
 <p align="center">
-  <img src="data/screenshots/10-speech-speed-selector.png" alt="Calibrated Speech Speed Controls" width="700"/>
+  <img src="data/screenshots/10-speech-speed-selector.png" alt="Calibrated Speech Speed Controls" width="560"/>
 </p>
 
 Listen at whatever pace suits your day. Whether you want to slow things down to carefully absorb study material or speed through a long article to save time, ReadAloud gives you five simple speed options to choose from: Slower, Slow, Normal, Fast, and Super Fast.
@@ -122,7 +122,7 @@ Even when you turn the speed up or down, the narrator's voice stays clear and li
 
 #### 7. Multi-Tab Document Reading & Thematic Highlighting
 <p align="center">
-  <img src="data/screenshots/11-multi-tab-audio-playback.png" alt="Multi-Tab Reading and Alternate Voice Playback" width="700"/>
+  <img src="data/screenshots/11-multi-tab-audio-playback.png" alt="Multi-Tab Reading and Alternate Voice Playback" width="560"/>
 </p>
 
 Reading more than one thing at a time is effortless with built-in tab support. You can keep several documents, online articles, or book chapters open side by side, making it easy to jump between different topics without ever losing your place.
@@ -135,7 +135,7 @@ Combined with clear, high-contrast word highlighting, staying focused on dense o
 
 #### 1. Live Autocomplete Search with Instant Previews
 <p align="center">
-  <img src="data/screenshots/03-wikipedia-live-search.png" alt="Live Autocomplete Wikipedia Search" width="700"/>
+  <img src="data/screenshots/03-wikipedia-live-search.png" alt="Live Autocomplete Wikipedia Search" width="560"/>
 </p>
 
 *As the user types into the search field, real-time Wikipedia suggestions appear with thumbnail previews and summaries, helping users immediately identify and import the exact topic they want to read.*
@@ -149,7 +149,7 @@ Combined with clear, high-contrast word highlighting, staying focused on dense o
 
 #### 2. Wikipedia Top 25 Trending Topics Right Pane
 <p align="center">
-  <img src="data/screenshots/06-wikipedia-trending-topics.png" alt="Wikipedia Top 25 Trending Topics Right Pane" width="700"/>
+  <img src="data/screenshots/06-wikipedia-trending-topics.png" alt="Wikipedia Top 25 Trending Topics Right Pane" width="560"/>
 </p>
 
 *The expandable right pane displays the week's Top 25 Trending Wikipedia articles with ranking badges, thumbnail previews, view counts, and single-click import buttons, giving users immediate access to popular world knowledge without having to search.*
