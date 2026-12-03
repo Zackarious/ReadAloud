@@ -403,7 +403,7 @@
 
 • Compatible with TXT, MD, PDF, and EPUB documents
 • Extracts book chapters into separate tabs
-• Strip brackets, pipes, hashes, or stars on import</property>
+• Strip brackets, pipes, hashes, stars, -, &gt;, or &lt; on import</property>
                     <property name="justify">center</property>
                     <property name="wrap">true</property>
                     <style>
@@ -497,6 +497,26 @@
           </submenu>
         </section>
       </submenu>
+      <submenu>
+        <attribute name="label" translatable="yes">Hardware Acceleration</attribute>
+        <section>
+          <item>
+            <attribute name="label" translatable="yes">Auto (Recommended)</attribute>
+            <attribute name="action">win.hardware-acceleration</attribute>
+            <attribute name="target">auto</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">GPU (Hardware Accelerated)</attribute>
+            <attribute name="action">win.hardware-acceleration</attribute>
+            <attribute name="target">gpu</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">CPU Only</attribute>
+            <attribute name="action">win.hardware-acceleration</attribute>
+            <attribute name="target">cpu</attribute>
+          </item>
+        </section>
+      </submenu>
     </section>
     <section>
       <item>
@@ -510,6 +530,10 @@
       <item>
         <attribute name="label" translatable="yes">_Toggle Floating Bubble</attribute>
         <attribute name="action">app.toggle-bubble</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Check for _Updates…</attribute>
+        <attribute name="action">app.check-updates</attribute>
       </item>
       <item>
         <attribute name="label" translatable="yes">_Change Logs</attribute>

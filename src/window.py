@@ -22,6 +22,7 @@ from gi.repository import Adw
 from gi.repository import Gtk, Gio, GLib, Gdk, Pango, Gsk, Graphene
 
 import os
+import sys
 import glob
 import json
 import shutil
@@ -317,12 +318,55 @@ def clean_star_symbols(text: str) -> str:
     return re.sub(r'\n{3,}', '\n\n', result)
 
 
-def apply_text_tag_stripping(text: str, strip_round: bool = False, strip_square: bool = False, strip_pipe: bool = False, strip_hash: bool = False, strip_stars: bool = False) -> str:
+def clean_hyphen_symbols(text: str) -> str:
+    """Removes all - (hyphen/minus) characters from the text, preserving word separation and horizontal rule breaks."""
+    if not text:
+        return ""
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and all(c in '- \t' for c in stripped) and stripped.count('-') >= 3:
+            lines.append('')
+            continue
+        lines.append(line)
+    text = '\n'.join(lines)
+    # Separate hyphenated words/numbers with a space before removing remaining '-' symbols
+    text = re.sub(r'(?<=\w)-(?=\w)', ' ', text)
+    text = text.replace('-', '')
+    text = re.sub(r'[ \t]+([,.;:?!])', r'\1', text)
+    text = re.sub(r'[ \t]{2,}', ' ', text)
+    lines = [line.strip(' \t') for line in text.splitlines() if line.strip(' \t') != '!']
+    result = '\n'.join(lines)
+    return re.sub(r'\n{3,}', '\n\n', result)
+
+
+def clean_angle_symbols(text: str) -> str:
+    """Removes all > and < characters from the text, normalizing whitespace and punctuation spacing."""
+    if not text:
+        return ""
+    text = text.replace('>', '').replace('<', '')
+    text = re.sub(r'[ \t]+([,.;:?!])', r'\1', text)
+    text = re.sub(r'[ \t]{2,}', ' ', text)
+    lines = [line.strip(' \t') for line in text.splitlines() if line.strip(' \t') != '!']
+    result = '\n'.join(lines)
+    return re.sub(r'\n{3,}', '\n\n', result)
+
+
+def apply_text_tag_stripping(
+    text: str,
+    strip_round: bool = False,
+    strip_square: bool = False,
+    strip_pipe: bool = False,
+    strip_hash: bool = False,
+    strip_stars: bool = False,
+    strip_hyphens: bool = False,
+    strip_angles: bool = False,
+) -> str:
     """Applies one or more tag stripping operations to the given text."""
     if not text:
         return ""
     # Strip markdown images if any tag stripping is active to eliminate orphan '!' artifacts
-    if strip_round or strip_square or strip_pipe or strip_hash or strip_stars:
+    if strip_round or strip_square or strip_pipe or strip_hash or strip_stars or strip_hyphens or strip_angles:
         text = re.sub(r'(?<!\w)!\s*\[[^\[\]]*\](?:\([^()]*\)|\[[^\[\]]*\])?', '', text, flags=re.DOTALL)
         lines = [line for line in text.splitlines() if line.strip(' \t') != '!']
         text = '\n'.join(lines)
@@ -336,6 +380,10 @@ def apply_text_tag_stripping(text: str, strip_round: bool = False, strip_square:
         text = clean_hash_symbols(text)
     if strip_stars:
         text = clean_star_symbols(text)
+    if strip_angles:
+        text = clean_angle_symbols(text)
+    if strip_hyphens:
+        text = clean_hyphen_symbols(text)
     lines = [line.strip(' \t') for line in text.splitlines() if line.strip(' \t') != '!']
     result = '\n'.join(lines)
     return re.sub(r'\n{3,}', '\n\n', result).strip('\n')
@@ -343,14 +391,16 @@ def apply_text_tag_stripping(text: str, strip_round: bool = False, strip_square:
 
 def clean_all_tags(text: str) -> str:
     """Applies all text cleaning operations: pipes/tables, round brackets, square brackets,
-    hash symbols, and star/asterisk symbols, normalizing whitespace and punctuation spacing."""
+    hash symbols, star/asterisk symbols, hyphens, and angle symbols (> and <)."""
     return apply_text_tag_stripping(
         text,
         strip_round=True,
         strip_square=True,
         strip_pipe=True,
         strip_hash=True,
-        strip_stars=True
+        strip_stars=True,
+        strip_hyphens=True,
+        strip_angles=True,
     )
 
 
@@ -521,8 +571,19 @@ class HighlightTextView(Gtk.TextView):
             unicode_val = Gdk.keyval_to_unicode(keyval)
             ch = chr(unicode_val) if unicode_val > 0 else ""
 
-            # Standalone hash and asterisk symbols: consume to prevent insertion
-            if not modifiers and (ch in ('#', '*') or keyval in (Gdk.KEY_numbersign, Gdk.KEY_asterisk, Gdk.KEY_KP_Multiply)):
+            # Standalone tag/symbol characters (#, *, -, >, <): consume to prevent insertion
+            if not modifiers and (
+                ch in ('#', '*', '-', '>', '<')
+                or keyval in (
+                    Gdk.KEY_numbersign,
+                    Gdk.KEY_asterisk,
+                    Gdk.KEY_KP_Multiply,
+                    Gdk.KEY_minus,
+                    Gdk.KEY_KP_Subtract,
+                    Gdk.KEY_greater,
+                    Gdk.KEY_less,
+                )
+            ):
                 return True
 
             # Closing brackets or pipes: schedule real-time tag cleanup upon insertion
@@ -1173,6 +1234,18 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self._auto_remove_tags_action.connect("change-state", self._on_auto_remove_tags_change_state)
         self.add_action(self._auto_remove_tags_action)
 
+        # Stateful radio action for hardware acceleration ('auto', 'gpu', 'cpu')
+        from .acceleration import normalize_accel_mode, ACCEL_AUTO
+        saved_accel = normalize_accel_mode(self.default_settings.get("hardware_acceleration", ACCEL_AUTO))
+        self.hardware_acceleration = saved_accel
+        self._hardware_acceleration_action = Gio.SimpleAction.new_stateful(
+            "hardware-acceleration",
+            GLib.VariantType.new("s"),
+            GLib.Variant.new_string(self.hardware_acceleration),
+        )
+        self._hardware_acceleration_action.connect("change-state", self._on_hardware_acceleration_change_state)
+        self.add_action(self._hardware_acceleration_action)
+
         import_wikipedia_action = Gio.SimpleAction(name="import-wikipedia")
         import_wikipedia_action.connect("activate", self.on_import_wikipedia_action)
         self.add_action(import_wikipedia_action)
@@ -1426,6 +1499,70 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self.create_new_tab(title=_("Untitled Document"))
         self._update_seek_buttons_visibility()
 
+        # Pre-warm the user's selected voice model shortly after startup (outside test runners)
+        if "unittest" not in sys.modules and "pytest" not in sys.modules:
+            GLib.timeout_add(600, self._prewarm_active_voice)
+
+    def _prewarm_active_voice(self):
+        """Background pre-warms the currently selected Piper voice into the ONNX session cache."""
+        try:
+            from .reader import prewarm_voice_session_async
+            voice_id = self._get_selected_voice_name()
+            if voice_id:
+                prewarm_voice_session_async(
+                    voice_id,
+                    accel_mode=getattr(self, "hardware_acceleration", "auto"),
+                )
+        except Exception:
+            pass
+        return False
+
+    def _on_hardware_acceleration_change_state(self, action, value):
+        """Handles switching hardware acceleration mode ('auto', 'gpu', 'cpu')."""
+        from .acceleration import (
+            ACCEL_GPU,
+            can_install_linux_cuda_runtime,
+            install_linux_cuda_runtime_async,
+            normalize_accel_mode,
+        )
+        from .reader import clear_voice_session_cache
+
+        new_mode = normalize_accel_mode(value.get_string() if value is not None else "auto")
+        self.hardware_acceleration = new_mode
+        action.set_state(GLib.Variant.new_string(new_mode))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["hardware_acceleration"] = new_mode
+        clear_voice_session_cache()
+        self._save_settings()
+
+        if new_mode == ACCEL_GPU and can_install_linux_cuda_runtime():
+            dialog = Adw.AlertDialog(
+                heading=_("Enable NVIDIA CUDA Acceleration?"),
+                body=_(
+                    "An NVIDIA graphics card was detected, but the optional CUDA ONNX Runtime "
+                    "is not installed yet. Would you like to install it into your user profile now, "
+                    "or continue with Multi-Core CPU fallback?"
+                ),
+            )
+            dialog.add_response("cpu_fallback", _("Use CPU Fallback"))
+            dialog.add_response("install_cuda", _("Install CUDA Runtime"))
+            dialog.set_response_appearance("install_cuda", Adw.ResponseAppearance.SUGGESTED)
+
+            def _on_resp(_dlg, response):
+                if response == "install_cuda":
+                    def _after_install(ok: bool, msg: str):
+                        clear_voice_session_cache()
+                        if not ok:
+                            GLib.idle_add(self._show_error, f"{_('CUDA runtime installation failed')}: {msg}")
+                        else:
+                            GLib.idle_add(self._prewarm_active_voice)
+                    install_linux_cuda_runtime_async(on_complete=_after_install)
+
+            dialog.connect("response", _on_resp)
+            dialog.present(self)
+        elif "unittest" not in sys.modules and "pytest" not in sys.modules:
+            self._prewarm_active_voice()
+
     def _save_settings(self):
         """Saves settings automatically when the application is closing."""
         self._clear_highlight()
@@ -1438,7 +1575,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             "pitch": self.adjustment_1.get_value() if hasattr(self, 'adjustment_1') and self.adjustment_1 else 1.0,
             "speed": self.speed_chooser.get_selected() if hasattr(self, 'speed_chooser') and hasattr(self.speed_chooser, 'get_selected') else (self.adjustment_2.get_value() if hasattr(self, 'adjustment_2') and self.adjustment_2 else 0),
             "text_zoom": getattr(self, "text_zoom_level", 130),
-            "auto_remove_tags": self.auto_remove_tags
+            "auto_remove_tags": self.auto_remove_tags,
+            "hardware_acceleration": getattr(self, "hardware_acceleration", "auto"),
         }
 
         config_path = os.path.join(GLib.get_user_data_dir(), "settings.json")

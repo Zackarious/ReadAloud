@@ -236,7 +236,7 @@ def main():
 
     # Launch application
     from src.main import main as app_main
-    sys.exit(app_main("1.8.21"))
+    sys.exit(app_main("1.9"))
 
 if __name__ == "__main__":
     main()

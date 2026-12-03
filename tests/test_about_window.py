@@ -79,7 +79,7 @@ class TestAboutWindow(unittest.TestCase):
         self.assertEqual(about.props.website, 'https://github.com/Zackarious/ReadAloud')
         self.assertEqual(about.props.issue_url, 'https://github.com/Zackarious/ReadAloud/issues')
         self.assertEqual(about.props.comments, APP_DESCRIPTION)
-        self.assertEqual(about.props.version, 'Version 1.8.21 - (29 November 2026)')
+        self.assertEqual(about.props.version, 'Version 1.9 - (3 December 2026)')
         self.assertEqual(about.props.default_width, 600)
         self.assertEqual(about.props.default_height, 680)
 
@@ -158,6 +158,24 @@ class TestAboutWindow(unittest.TestCase):
         about.stack.set_visible_child_name("changelogs")
         self.assertEqual(about.stack.get_visible_child_name(), "changelogs")
 
+        # Verify Version 1.9 major release entry and all 4 change categories render cleanly
+        labels = []
+        def collect_labels(widget):
+            if isinstance(widget, Gtk.Label):
+                labels.append(widget.get_text())
+            child = widget.get_first_child()
+            while child:
+                collect_labels(child)
+                child = child.get_next_sibling()
+        collect_labels(about.changelogs_page)
+        joined = "\n".join(labels)
+        self.assertIn("Version 1.9 - (3 December 2026)", joined)
+        self.assertIn("Major New Release", joined)
+        self.assertIn("Removed", joined)
+        self.assertIn("Added", joined)
+        self.assertIn("Updated", joined)
+        self.assertIn("Visual Changes and UI Updates", joined)
+
     def test_about_page_error_log_button(self):
         """Verify the About page includes an Error Log button that opens ErrorLogViewerDialog."""
         from src.main import ErrorLogViewerDialog
@@ -192,8 +210,8 @@ class TestAboutWindow(unittest.TestCase):
         from src.main import CrashReportDialog
         sample_crash = {
             "pid": 123456,
-            "version": "1.8.21",
-            "start_time": "2026-11-20T10:00:00Z",
+            "version": "1.9",
+            "start_time": "2026-12-03T10:00:00Z",
             "state": "synthesizing",
             "activity": {
                 "voice": "en_GB-alba-medium",

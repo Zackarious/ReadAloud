@@ -18,7 +18,7 @@ import urllib.error
 import subprocess
 from pathlib import Path
 
-VERSION = "1.8.21"
+VERSION = "1.9"
 REPO_URL = "https://github.com/Zackarious/ReadAloud"
 RELEASE_TAG = f"v{VERSION}"
 DOWNLOAD_BASE_URL = f"{REPO_URL}/releases/download/{RELEASE_TAG}"
@@ -971,6 +971,17 @@ if sys.version_info[:2] != (3, 12):
         if p in sys.path:
             sys.path.remove(p)
         sys.path.insert(0, p)
+else:
+    # Even on Python 3.12, elevate user site-packages if user installed onnxruntime-gpu (CUDA)
+    try:
+        user_site = site.getusersitepackages()
+        cuda_so = os.path.join(user_site, "onnxruntime", "capi", "libonnxruntime_providers_cuda.so")
+        if os.path.isfile(cuda_so):
+            if user_site in sys.path:
+                sys.path.remove(user_site)
+            sys.path.insert(0, user_site)
+    except Exception:
+        pass
 '''
     try:
         hook_file.write_text(hook_code, encoding="utf-8")

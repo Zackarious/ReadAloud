@@ -104,7 +104,7 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
         self.window.set_auto_remove_tags(False)
         tv = self.window.main_text_view
         buf = tv.get_buffer()
-        buf.set_text("Title (comment) [1] #header *bold*")
+        buf.set_text("Title (comment) [1] #header *bold* - bullet > quote <tag>")
 
         # Now enable
         action = self.window.lookup_action("auto-remove-tags")
@@ -116,6 +116,9 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
         self.assertNotIn("[1]", cleaned)
         self.assertNotIn("#", cleaned)
         self.assertNotIn("*", cleaned)
+        self.assertNotIn("-", cleaned)
+        self.assertNotIn(">", cleaned)
+        self.assertNotIn("<", cleaned)
 
     # =========================================================================
     # 2. Import triggers auto-selection
@@ -197,8 +200,13 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
         consumed_star = tv._on_key_pressed(key_ctrl, Gdk.KEY_asterisk, 0, Gdk.ModifierType(0))
         self.assertTrue(consumed_star)
 
+        # '-', '>', '<' keypresses
+        self.assertTrue(tv._on_key_pressed(key_ctrl, Gdk.KEY_minus, 0, Gdk.ModifierType(0)))
+        self.assertTrue(tv._on_key_pressed(key_ctrl, Gdk.KEY_greater, 0, Gdk.ModifierType(0)))
+        self.assertTrue(tv._on_key_pressed(key_ctrl, Gdk.KEY_less, 0, Gdk.ModifierType(0)))
+
     def test_typing_hash_and_star_allowed_when_disabled(self):
-        """Typing '#' and '*' is allowed when auto_remove_tags is False."""
+        """Typing '#', '*', '-', '>', and '<' is allowed when auto_remove_tags is False."""
         self.window.set_auto_remove_tags(False)
         tv = self.window.main_text_view
 
@@ -213,6 +221,10 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
 
         consumed_star = tv._on_key_pressed(key_ctrl, Gdk.KEY_asterisk, 0, Gdk.ModifierType(0))
         self.assertFalse(consumed_star)
+
+        self.assertFalse(tv._on_key_pressed(key_ctrl, Gdk.KEY_minus, 0, Gdk.ModifierType(0)))
+        self.assertFalse(tv._on_key_pressed(key_ctrl, Gdk.KEY_greater, 0, Gdk.ModifierType(0)))
+        self.assertFalse(tv._on_key_pressed(key_ctrl, Gdk.KEY_less, 0, Gdk.ModifierType(0)))
 
     def test_completing_round_bracket_removes_tag_at_cursor(self):
         """Closing ')' triggers removal of the completed (tag) at cursor."""
@@ -269,7 +281,7 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
         buf = tv.get_buffer()
         buf.set_text("")
 
-        raw_clipboard_text = "# Header\nHello (secret) [12] *starred* and |table| end."
+        raw_clipboard_text = "# Header\n> Quoted line\n- Bullet item\nHello (secret) [12] *starred* <angle> well-known and |table| end."
 
         with patch.object(Gdk.Clipboard, 'read_text_async') as mock_read:
             def fake_read_async(cancellable, callback, user_data):
@@ -287,8 +299,14 @@ class TestAutoRemoveTagsAndFontPopup(unittest.TestCase):
         self.assertNotIn("[12]", result)
         self.assertNotIn("*", result)
         self.assertNotIn("|table|", result)
+        self.assertNotIn("-", result)
+        self.assertNotIn(">", result)
+        self.assertNotIn("<", result)
         self.assertIn("Header", result)
-        self.assertIn("starred and end.", result)
+        self.assertIn("Quoted line", result)
+        self.assertIn("Bullet item", result)
+        self.assertIn("well known", result)
+        self.assertIn("starred angle well known and end.", result)
 
     # =========================================================================
     # 4. Font zoom controls in tab bar tests

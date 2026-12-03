@@ -1,5 +1,5 @@
 Package: readaloud
-Version: 1.8.21
+Version: 1.9
 Section: sound
 Priority: optional
 Architecture: amd64

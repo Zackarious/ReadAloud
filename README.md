@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64.exe"><img src="data/badges/download-windows.svg" alt="Download for Windows (.exe)" height="56"/></a>
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-linux-x86_64.AppImage"><img src="data/badges/download-appimage.svg" alt="Download for Linux (.AppImage)" height="56"/></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe"><img src="data/badges/download-windows.svg" alt="Download for Windows (.exe)" height="56"/></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage"><img src="data/badges/download-appimage.svg" alt="Download for Linux (.AppImage)" height="56"/></a>
   <img src="data/badges/download-flathub.png" alt="Download on Flathub (Coming Soon)" height="56"/>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.21-blue.svg" alt="Version 1.8.21"/>
+  <img src="https://img.shields.io/badge/version-1.9-blue.svg" alt="Version 1.9"/>
   <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="GPL-3.0 License"/>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6.svg" alt="Platform: Windows & Linux"/>
   <img src="https://img.shields.io/badge/Desktop-GNOME%20%7C%20KDE%20Plasma%20%7C%20Windows-green.svg" alt="Desktop: GNOME, KDE Plasma & Windows"/>
@@ -26,14 +26,14 @@
 
 ---
 
-**ReadAloud** is a modern, privacy-focused, cross-platform text-to-speech desktop application crafted with GTK4 and Libadwaita. Built for both **Microsoft Windows (10/11)** and **Linux** (including **GNOME**, **KDE Plasma**, Cinnamon, MATE, and XFCE), ReadAloud delivers a native, responsive experience across operating systems and desktop environments. Powered by the high-performance Piper neural speech engine, ReadAloud transforms your written text into rich, natural-sounding audio across diverse voices, accents, pitches, and speeds—complete with synchronized word highlighting, intelligent sentence segmentation, seamless playback controls, preset demos, and voice-optimized audio export.
+**ReadAloud** is a modern, privacy-focused, cross-platform text-to-speech desktop application crafted with GTK4 and Libadwaita. Built for both **Microsoft Windows (10/11)** and **Linux** (including **GNOME**, **KDE Plasma**, Cinnamon, MATE, and XFCE), ReadAloud delivers a native, responsive experience across operating systems and desktop environments. Powered by the high-performance Piper neural speech engine with progressive sentence streaming and optional multi-core CPU & GPU hardware acceleration, ReadAloud transforms your written text into rich, natural-sounding audio across diverse voices, accents, pitches, and speeds—complete with synchronized word highlighting, intelligent sentence segmentation, seamless playback controls, preset demos, and voice-optimized audio export.
 
 Unlike conventional cloud-based voice assistants and commercial speech tools, ReadAloud is completely offline. Every syllable is synthesized locally on your own machine using efficient on-device neural models. ReadAloud requires zero internet connection, contains no telemetry, and transmits no data to external servers or third parties. Your personal documents, confidential manuscripts, private notes, and generated recordings remain entirely private, secure, and under your absolute personal control at all times.
 
 ReadAloud is proud to be free and open-source software, licensed under the GNU General Public License v3.0. There are no subscriptions, no recurring fees, no locked paywalls, and no artificial daily usage limits. Transparent by design, the entire source code is openly audited and maintained by the community on GitHub at [https://github.com/Zackarious/ReadAloud](https://github.com/Zackarious/ReadAloud). Whether you are proofreading drafts, studying long articles, creating audio notes, or enhancing accessibility on Windows or Linux, ReadAloud offers an ethical, dependable, and always-accessible speech companion that forever puts your personal privacy and freedom first.
 
 <p align="center">
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64.exe"><strong>📥 Download ReadAloud for Windows (ReadAloud-1.8.21-Windows-Setup-x64.exe)</strong></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe"><strong>📥 Download ReadAloud for Windows (ReadAloud-1.9-Windows-Setup-x64.exe)</strong></a>
 </p>
 
 ---
@@ -51,7 +51,7 @@ Getting started with ReadAloud is as simple as dragging and dropping your readin
 
 If you love listening to longer reads, ReadAloud keeps everything neatly organized for you. When you open an e-book or a multi-chapter document, the app automatically splits each chapter into its own tab. This makes it effortless to jump between chapters, keep your place, and move through even the longest books without losing track.
 
-To make sure your listening experience sounds as natural as possible, ReadAloud quietly cleans up your text behind the scenes. It automatically filters out distracting formatting symbols and stray characters before reading aloud, so you only hear smooth, clear speech rather than awkward interruptions.
+To make sure your listening experience sounds as natural as possible, ReadAloud quietly cleans up your text behind the scenes. When automatic tag removal is enabled, it filters out distracting formatting symbols—including round `()` and square `[]` brackets, Markdown pipes `|`, hashes `#`, stars `*`, bullet or divider hyphens `-`, and angle brackets `>` and `<`—on import, paste, and live typing so you only hear smooth, clear speech rather than awkward interruptions.
 
 The interface is designed to feel right at home on any computer. With familiar window buttons, quick-access controls at the top, and an easy way to adjust the text size with a single click, ReadAloud stays out of your way so you can sit back, relax, and enjoy your reading.
 
@@ -72,16 +72,16 @@ Even long articles and dense documents are comfortable to read along with. ReadA
 
 ---
 
-#### 3. Real-Time Speech Generation Progress HUD
+#### 3. Progressive Streaming Playback & Real-Time Generation HUD
 <p align="center">
   <img src="data/screenshots/07-speech-generation-countdown-hud.png" alt="Real-Time Speech Generation Countdown HUD" width="700"/>
 </p>
 
-You will never be left guessing how long your audio will take to get ready. While ReadAloud prepares your text for playback, a clean, see-through status display appears on screen with a live percentage and a simple countdown in seconds, so you always know exactly how soon listening will begin.
+Interactive reading starts almost instantaneously—ReadAloud synthesizes the opening sentence first and begins speaking right away (typically in under half a second) while preparing the rest of your document smoothly in the background. When exporting full audio files (or preparing heavy voice models on slower hardware), a clean, see-through status display appears on screen with a live percentage and a simple countdown in seconds, so you always know how soon the task will finish.
 
-Alongside the countdown, a smooth loading spinner and progress bar give you clear visual confirmation that the app is actively working on your document. Even when preparing longer pages, the display keeps you informed at a glance without getting in the way.
+Alongside the countdown, a smooth loading spinner and progress bar give you clear visual confirmation that the app is actively working on your document without getting in the way.
 
-If you change your mind or accidentally select the wrong passage, you are always in control. Just click the Cancel button at any time to stop preparing the audio right away and return straight to your text.
+If you change your mind or select the wrong passage, you are always in control. Click the Cancel button at any time to stop generation immediately and return straight to your text.
 
 ---
 
@@ -163,14 +163,17 @@ Combined with clear, high-contrast word highlighting, staying focused on dense o
 
 ## ✨ Features
 
-- 🖥️ **Cross-Platform & Multi-Desktop**: Native experience on **Microsoft Windows (10/11)** and **Linux** across **GNOME**, **KDE Plasma**, Cinnamon, MATE, and XFCE with adaptive dark/light system theme matching.
-- 🔒 **100% Offline & Private**: Text synthesis is performed entirely on your machine using local ONNX neural models.
-- 🗣️ **Bundled Neural Voices**: Includes 35 natural-sounding voices across English and multilingual accents with multiple voice actors, qualities (low, medium, high), and styles.
+- 🖥️ **Cross-Platform & Multi-Desktop**: Native experience on **Microsoft Windows (10/11)**, **Linux** (**GNOME**, **KDE Plasma**, Cinnamon, MATE, XFCE), and **macOS** with adaptive dark/light system theme matching.
+- 🔒 **100% Offline & Private**: Text synthesis is performed entirely on your machine using local ONNX neural models—zero cloud servers or telemetry.
+- ⚡ **Instant Progressive Streaming & Voice Session Cache**: Begins speaking immediately after the first sentence is synthesized (~0.2–0.9s Time-to-First-Audio) while synthesizing remaining sentences in the background, paired with an LRU voice session cache and background startup pre-warming so neural models stay hot in memory.
+- 🚀 **Multi-Core CPU & GPU Hardware Acceleration**: Adaptive multi-core CPU inference pipeline plus dedicated GPU acceleration (`Auto`, `GPU`, `CPU Only`) via DirectX 12 DirectML on Windows and NVIDIA CUDA on Linux, guarded by a warmup self-test with automatic CPU fallback.
+- 🗣️ **Bundled Neural Voices**: Includes 35 natural-sounding voices across English and multilingual accents with multiple voice actors, qualities (`low`, `medium`, `high`), and styles.
 - 📄 **Intelligent Sentence Segmentation**: Smoothly un-breaks PDF and multi-column line breaks, stitches hyphenated words, and safeguards abbreviations and numerical values from premature pauses.
+- 🧹 **Automatic Tag & Symbol Cleansing**: Automatically strips round `()` and square `[]` brackets, Markdown tables/pipes `|`, hashes `#`, stars `*`, bullet/divider hyphens `-`, and angle brackets `>` and `<` across document imports, pastes, and live typing.
 - ⭐ **Preset Voice Demos ("Run Demo")**: Instant 1-click test presets showcasing diverse neural voices, speeds, and pitches with overwrite warning protection.
-- ⏳ **Loading HUD with Real-Time Countdown**: Sleek translucent HUD displaying a progress bar and estimated time remaining countdown during speech generation.
-- 🎯 **Real-Time Word Highlighting**: Synchronized word-by-word visual highlight that smoothly tracks speech progression and automatically keeps text in view.
-- ⏯️ **Complete Playback Controls**: Dedicated Play, Pause, Resume, and Stop controls with clean audio state transitions.
+- ⏳ **Smart Generation HUD & Export Countdown**: Interactive reading dismisses the overlay as soon as Sentence 1 begins streaming, while full-file audio exports display a translucent HUD with a progress bar, live percentage, and estimated seconds-remaining countdown.
+- 🎯 **Real-Time Word Highlighting**: Synchronized word-by-word visual highlight that smoothly tracks speech progression and automatically keeps text in view, plus an optional floating listener bubble.
+- ⏯️ **Complete Playback & Seek Controls**: Dedicated Play, Pause, Resume, ±15-second Rewind/Forward skip, and Stop controls with instant seeking across streaming and cached audio.
 - 📍 **Read from Cursor or Selection**: Start listening from your current cursor location or selected text passage without needing to start from the beginning.
 - 💾 **Multi-Format Audio Export**:
   - **MP3 (Voice-Optimized 64 kbps)**: Delivers crystal clear spoken-word audio with ~95% reduced file size.
@@ -178,9 +181,28 @@ Combined with clear, high-contrast word highlighting, staying focused on dense o
   - **WAV**: Uncompressed 16-bit PCM audio.
   - **OGG Vorbis**: Open standard compressed audio.
   - **FLAC**: Lossless studio-grade compression.
-- ⚡ **Simplified 3-Choice Speed Settings**: Easily choose between Normal, Fast, and Super Fast speeds, custom-calibrated across all 35 neural voice models with keyboard shortcut navigation (`Ctrl + Up` / `Ctrl + Down`).
-- 🔍 **Dynamic Text Zoom**: Scale editor font from 70% to 1000% via shortcuts (`Ctrl +`, `Ctrl -`, `Ctrl 0`) or `Ctrl` + Mouse Wheel.
-- 📜 **In-App Change Logs**: Browse version history and feature documentation directly within the application.
+- 🎚️ **5 Calibrated Speech Speeds**: Choose between `Slower`, `Slow`, `Normal`, `Fast`, and `Super Fast` speeds—custom-calibrated across all 35 neural voice models with pitch preservation and keyboard shortcut navigation (`Ctrl + Up` / `Ctrl + Down`).
+- 🔍 **Dynamic Text Zoom**: Scale editor font from 70% to 1000% via the circular tab-bar zoom capsule, shortcuts (`Ctrl +`, `Ctrl -`, `Ctrl 0`), or `Ctrl` + Mouse Wheel.
+- 🔄 **OS-Aware Software Update Checker**: Built-in `Check for Updates…` dialog in the primary menu and About window that detects your OS, CPU architecture, and package format (Windows Setup vs. Portable, Windows ARM64, Linux AppImage, Debian `.deb`, Flatpak, or macOS Universal) with copyable CLI commands, formatted release notes, and in-app downloads.
+- 📜 **In-App Change Logs & Crash Diagnostics**: Browse structured version history and inspect local error logs directly within the application.
+
+### 🆕 What's New in Version 1.9 — Major New Release (3 December 2026)
+
+Version **1.9** is a major new release focused on near-instant playback responsiveness, multi-core and GPU hardware acceleration, seamless software updates, and cleaner text preprocessing:
+
+- **Removed (and Why)**:
+  - *Full-Document Blocking Wait Before Interactive Playback*: Removed the synchronous wait that held back audio until every sentence in a document finished synthesizing, because long articles caused 10–38 second startup delays; replaced with progressive sentence streaming.
+  - *Redundant Per-Playback Model Reloads & Shared Config Mutation*: Removed unconditional `PiperVoice.load()` disk re-reads on every Play click and shared `sample_rate` mutation, because re-reading 60–120 MB ONNX models added unnecessary latency and risked pitch bleed; replaced with `VoiceSessionCache`.
+  - *CPU-Only Windows ONNX Runtime Pin & Obsolete Documentation*: Replaced CPU-only `onnxruntime` on Windows with `onnxruntime-directml` so DirectX 12 GPUs can accelerate synthesis, removed outdated 3-speed and legacy `.json` Flatpak manifest references in `README.md`, and removed raw unformatted Markdown `Gtk.TextView` release notes and missing `emblem-ok-symbolic` icon lookups in the updater.
+- **Added (and Why)**:
+  - *Progressive Audio Streaming (`StreamingPCMBuffer` & `play_stream`)*: Cuts Time-to-First-Audio by 26×–40× (~213–355 ms on `low`/`medium` voices, ~944 ms on `high` voices) while retaining word highlighting and ±15s seeking.
+  - *LRU Voice Session Cache & Startup Pre-Warming*: Keeps up to 2 active ONNX voice sessions warm in memory so even the first Play click responds immediately.
+  - *Adaptive Multi-Core CPU & GPU Acceleration (`src/acceleration.py`)*: Parallelizes multi-sentence CPU synthesis (up to 1.94× faster) and enables GPU acceleration (DirectML on Windows, CUDA on Linux) with a 3-phoneme self-test and automatic CPU fallback.
+  - *OS-Aware GitHub Software Update Checker (`src/software_updater.py`)*: Detects the user's exact OS and install format to present tailored upgrade paths, copyable commands, and direct downloads.
+  - *Automatic `-`, `>`, and `<` Cleansing*: Strips bullet dashes, dividers, blockquote arrows, and angle brackets automatically when `Automatically Remove All Tags` is active while spacing hyphenated words cleanly for natural speech.
+- **Updated & Visual Changes (and Why)**:
+  - *Software Update Dialog Polish*: Embedded the vector application icon in GResource (`create_app_icon_image`) and added a native Pango Markdown renderer (`build_formatted_release_notes_widget`) so update dialogs never show broken icons or raw `**` / `###` syntax.
+  - *Instant Playback UI Transition & Primary Menu Controls*: Dismisses the generation overlay as soon as Sentence 1 streams, and adds `Hardware Acceleration` (`Auto`, `GPU`, `CPU Only`) and `Check for Updates…` to the primary menu.
 
 ### 🎙️ Voice Quality Levels & Multi-Speaker Models
 
@@ -261,15 +283,15 @@ Official releases are published on the **[GitHub Releases Page](https://github.c
 ### 🪟 Microsoft Windows (10 / 11 / Server)
 
 - 💽 **Windows Setup Installer (x64)**: Download all 3 setup files into the same folder, then double-click the `.exe` to run the setup wizard:
-  - [`ReadAloud-1.8.21-Windows-Setup-x64.exe`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64.exe) (Setup Launcher, 2.5 MB)
-  - [`ReadAloud-1.8.21-Windows-Setup-x64-1.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64-1.bin) (Part 1 Data Slice, 1.8 GB)
-  - [`ReadAloud-1.8.21-Windows-Setup-x64-2.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-Windows-Setup-x64-2.bin) (Part 2 Data Slice, 703 MB)
+  - [`ReadAloud-1.9-Windows-Setup-x64.exe`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe) (Setup Launcher, 2.5 MB)
+  - [`ReadAloud-1.9-Windows-Setup-x64-1.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64-1.bin) (Part 1 Data Slice, 1.8 GB)
+  - [`ReadAloud-1.9-Windows-Setup-x64-2.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64-2.bin) (Part 2 Data Slice, 703 MB)
   - Full Inno Setup installer with desktop and Start Menu integration.
-  - **Smart Component Detection & Auto-Download**: If either `ReadAloud-1.8.21-Windows-Setup-x64-1.bin` or `ReadAloud-1.8.21-Windows-Setup-x64-2.bin` is missing, Setup automatically detects the missing file(s) before file extraction begins, prompts for confirmation, and automatically downloads them directly from GitHub into your setup folder.
-  - Pre-bundles all 35 neural voices, GTK4/Libadwaita runtimes, and MSVC 2022 libraries.
-  - Supports silent enterprise installation: `ReadAloud-1.8.21-Windows-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`
-- 💼 **Windows Portable Edition (x64)**: Download [`ReadAloud-1.8.21-Windows-Portable-x64.7z.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.8.21-Windows-Portable-x64.7z.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip or WinRAR.
-- ⚡ **Windows Portable Edition (ARM64)**: Download [`ReadAloud-1.8.21-windows-arm64-portable.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.8.21-windows-arm64-portable.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip, WinRAR, or Windows Explorer.
+  - **Smart Component Detection & Auto-Download**: If either `ReadAloud-1.9-Windows-Setup-x64-1.bin` or `ReadAloud-1.9-Windows-Setup-x64-2.bin` is missing, Setup automatically detects the missing file(s) before file extraction begins, prompts for confirmation, and automatically downloads them directly from GitHub into your setup folder.
+  - Pre-bundles all 35 neural voices, DirectX 12 DirectML GPU-capable ONNX Runtime, GTK4/Libadwaita runtimes, and MSVC 2022 libraries.
+  - Supports silent enterprise installation: `ReadAloud-1.9-Windows-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`
+- 💼 **Windows Portable Edition (x64)**: Download [`ReadAloud-1.9-Windows-Portable-x64.7z.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9-Windows-Portable-x64.7z.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip or WinRAR.
+- ⚡ **Windows Portable Edition (ARM64)**: Download [`ReadAloud-1.9-windows-arm64-portable.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9-windows-arm64-portable.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip, WinRAR, or Windows Explorer.
   - Native ARM64 build for Microsoft Surface Pro, Snapdragon X Elite, and Windows on ARM devices.
 
 ---
@@ -283,7 +305,7 @@ Download the official `.deb` package from the **[Releases Page](https://github.c
 ```bash
 # Install via APT (automatically resolves system dependencies)
 sudo apt update
-sudo apt install ./readaloud_1.8.21_amd64.deb
+sudo apt install ./readaloud_1.9_amd64.deb
 
 # Launch ReadAloud
 readaloud
@@ -291,19 +313,19 @@ readaloud
 
 #### Standalone Linux AppImage (`.AppImage`)
 Download the standalone AppImage launcher directly:
-- [`ReadAloud-1.8.21-linux-x86_64.AppImage`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-linux-x86_64.AppImage) (Standalone Launcher, ~1 MB)
+- [`ReadAloud-1.9-linux-x86_64.AppImage`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage) (Standalone Launcher, ~1 MB)
 
 Launch directly:
 ```bash
 # Make executable and launch
-chmod +x ReadAloud-1.8.21-linux-x86_64.AppImage
-./ReadAloud-1.8.21-linux-x86_64.AppImage
+chmod +x ReadAloud-1.9-linux-x86_64.AppImage
+./ReadAloud-1.9-linux-x86_64.AppImage
 ```
 
-- **Native Libadwaita Setup & Auto-Download**: If either data slice (`ReadAloud-1.8.21-linux-x86_64.AppImage.001` or `ReadAloud-1.8.21-linux-x86_64.AppImage.002`) is missing, ReadAloud automatically detects missing components on launch and displays a unified native Libadwaita setup window featuring real-time download speed (MB/s), time-remaining estimates (ETA), interactive Pause / Resume controls with HTTP Range resumption, and automatic assembly into a high-performance offline runtime.
+- **Native Libadwaita Setup & Auto-Download**: If either data slice (`ReadAloud-1.9-linux-x86_64.AppImage.001` or `ReadAloud-1.9-linux-x86_64.AppImage.002`) is missing, ReadAloud automatically detects missing components on launch and displays a unified native Libadwaita setup window featuring real-time download speed (MB/s), time-remaining estimates (ETA), interactive Pause / Resume controls with HTTP Range resumption, and automatic assembly into a high-performance offline runtime.
 - **Manual Download (Alternative)**: Download both data slices into the same folder alongside the AppImage before running:
-  - [`ReadAloud-1.8.21-linux-x86_64.AppImage.001`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-linux-x86_64.AppImage.001) (Part 1 Data Slice, 1.8 GB)
-  - [`ReadAloud-1.8.21-linux-x86_64.AppImage.002`](https://github.com/Zackarious/ReadAloud/releases/download/v1.8.21/ReadAloud-1.8.21-linux-x86_64.AppImage.002) (Part 2 Data Slice, 535 MB)
+  - [`ReadAloud-1.9-linux-x86_64.AppImage.001`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage.001) (Part 1 Data Slice, 1.8 GB)
+  - [`ReadAloud-1.9-linux-x86_64.AppImage.002`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage.002) (Part 2 Data Slice, 535 MB)
 
 ---
 
@@ -311,15 +333,15 @@ chmod +x ReadAloud-1.8.21-linux-x86_64.AppImage
 
 #### Standalone macOS Universal Application (`.zip`)
 Download the multi-volume macOS Universal split files from the **[Releases Page](https://github.com/Zackarious/ReadAloud/releases/latest)**:
-- [`ReadAloud-1.8.21-macos-universal.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest)
-- [`ReadAloud-1.8.21-macos-universal.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest)
+- [`ReadAloud-1.9-macos-universal.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest)
+- [`ReadAloud-1.9-macos-universal.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest)
 
 Extract and run:
 ```bash
 # Extract multi-volume zip using 7-Zip, The Unarchiver, or Terminal:
-7z x ReadAloud-1.8.21-macos-universal.zip.001
+7z x ReadAloud-1.9-macos-universal.zip.001
 # Or in Terminal:
-cat ReadAloud-1.8.21-macos-universal.zip.* > ReadAloud.zip && unzip ReadAloud.zip
+cat ReadAloud-1.9-macos-universal.zip.* > ReadAloud.zip && unzip ReadAloud.zip
 
 # Move ReadAloud.app to Applications
 mv ReadAloud.app /Applications/
@@ -347,7 +369,7 @@ git clone https://github.com/zackarious/ReadAloud.git
 cd ReadAloud
 
 # Build and install locally
-flatpak-builder --user --install --force-clean _flatpak_build im.zackarious.ReadAloud.json
+flatpak-builder --user --install --force-clean _flatpak_build im.zackarious.ReadAloud.yaml
 
 # Run local build
 flatpak run im.zackarious.ReadAloud
@@ -386,31 +408,32 @@ sudo ninja -C build install
 ## 🧪 Automated Testing & Quality Assurance Suite
 
 ### Purpose of Testing
-Automated testing in ReadAloud serves as the bedrock of application stability, security, and performance across diverse desktop operating systems. Because ReadAloud unites real-time on-device neural text-to-speech synthesis with a reactive GTK 4 and Libadwaita user interface, comprehensive test coverage is essential to guarantee that every subsystem performs predictably under intensive workloads. The test suite thoroughly validates the entire audio synthesis pipeline, from local ONNX model discovery, voice inference, and calibrated playback speeds to pitch preservation and multi-format audio encoding in MP3, WAV, OGG, and FLAC. It rigorously exercises document parsing across plain text, Markdown, PDF, and EPUB files, ensuring that chapter extraction, symbol cleansing, and intelligent sentence segmentation function flawlessly without dropping text or creating unnatural pauses. Furthermore, the tests verify thread-safe coordination between background audio generation workers and the main GTK application loop, confirming that progress HUDs, cancellation signals, and dynamic word highlighting remain synchronized without race conditions or memory leaks. Integration tests also simulate network resilience, validating Wikimedia REST API autocomplete suggestions, weekly Top 25 Report scraping, in-memory thumbnail caching, and graceful offline fallbacks. By maintaining regression resistance across every core subsystem, automated testing guarantees an ethical, completely offline, and dependable reading companion for every user.
+Automated testing in ReadAloud serves as the bedrock of application stability, security, and performance across diverse desktop operating systems. Because ReadAloud unites real-time on-device neural text-to-speech synthesis with a reactive GTK 4 and Libadwaita user interface, comprehensive test coverage is essential to guarantee that every subsystem performs predictably under intensive workloads. The test suite thoroughly validates the entire audio synthesis pipeline, from local ONNX model discovery, LRU voice session caching, progressive sentence streaming, adaptive multi-core CPU inference, and GPU hardware acceleration fallback to calibrated playback speeds, pitch preservation, and multi-format audio encoding in MP3, WAV, OGG, and FLAC. It rigorously exercises document parsing across plain text, Markdown, PDF, and EPUB files, ensuring that chapter extraction, expanded tag and symbol cleansing (`()`, `[]`, `|`, `#`, `*`, `-`, `>`, `<`), and intelligent sentence segmentation function flawlessly without dropping text or creating unnatural pauses. Furthermore, the tests verify thread-safe coordination between background audio generation workers and the main GTK application loop, confirming that progress HUDs, cancellation signals, ±15s streaming seeks, and dynamic word highlighting remain synchronized without race conditions or memory leaks. Integration tests also simulate network resilience, validating OS-aware GitHub release checking with rate-limit fallbacks, Wikimedia REST API autocomplete suggestions, weekly Top 25 Report scraping, in-memory thumbnail caching, and graceful offline fallbacks. By maintaining regression resistance across every core subsystem, automated testing guarantees an ethical, completely offline, and dependable reading companion for every user.
 
 ### Test Execution & Results Summary
 
-Automated testing was conducted on **29 November 2026** alongside the release of version **v1.8.21**. A total of **341 tests** were executed across the entire test suite covering 28 test modules. **341 tests passed and 0 tests failed** (0 errors), achieving a **100% pass rate** in approximately 6.2 seconds.
+Automated testing was conducted on **3 December 2026** alongside the major release of version **v1.9**. A total of **366 tests** were executed across the entire test suite covering 32 test modules. **366 tests passed and 0 tests failed** (0 errors), achieving a **100% pass rate**.
 
 | Metric | Result |
 | :--- | :--- |
-| **Date Conducted** | 29 November 2026 |
-| **Target Version** | ReadAloud v1.8.21 |
-| **Total Tests Conducted** | **341** |
-| **Tests Passed** | **341 (100%)** |
+| **Date Conducted** | 3 December 2026 |
+| **Target Version** | ReadAloud v1.9 |
+| **Total Tests Conducted** | **366** |
+| **Tests Passed** | **366 (100%)** |
 | **Tests Failed** | **0 (0%)** |
 | **Errors** | **0** |
-| **Execution Duration** | 6.21 seconds |
+| **Execution Duration** | ~6.4 seconds |
 | **Test Runner** | Python `unittest` (`python3 -m unittest discover -s tests`) |
 
 ### Test Suite Module Breakdown
 
 | Test Module | Focus Area / Subsystem | Tests Conducted | Passed | Failed |
 | :--- | :--- | :---: | :---: | :---: |
-| `tests/test_about_window.py` | About dialog metadata, version parity, and GPLv3 attribution | 7 | 7 | 0 |
-| `tests/test_appimage_launcher.py` | Standalone AppImage launcher slice detection, assembly, and desktop integration | 7 | 7 | 0 |
+| `tests/test_about_window.py` | About dialog metadata, version parity, Change Logs, and GPLv3 attribution | 7 | 7 | 0 |
+| `tests/test_acceleration.py` | GPU execution provider detection, CPU topology tuning, and warmup fallback | 7 | 7 | 0 |
+| `tests/test_appimage_launcher.py` | Standalone AppImage launcher slice detection, Range resumption, and compatibility hooks | 15 | 15 | 0 |
 | `tests/test_audio_playback_fallback.py` | Audio pipeline fallbacks across GStreamer and SoundDevice drivers | 8 | 8 | 0 |
-| `tests/test_auto_remove_tags_and_font_popup.py` | XML/HTML tag stripping, cleanup regexes, and font zoom capsule | 19 | 19 | 0 |
+| `tests/test_auto_remove_tags_and_font_popup.py` | Tag/symbol stripping (`()`, `[]`, `\|`, `#`, `*`, `-`, `>`, `<`), live suppression, and zoom capsule | 19 | 19 | 0 |
 | `tests/test_bubble.py` | Word tracking bubble geometry, layout coordinates, and highlight tags | 37 | 37 | 0 |
 | `tests/test_button_recolour.py` | Signature highlight yellow `#f6d32d` button styling and states | 5 | 5 | 0 |
 | `tests/test_cached_playback.py` | Audio chunk caching, buffer memory reuse, and repeat playback | 7 | 7 | 0 |
@@ -419,7 +442,7 @@ Automated testing was conducted on **29 November 2026** alongside the release of
 | `tests/test_drag_and_drop.py` | File dropzone signaling, multi-file queuing, and drag hover feedback | 18 | 18 | 0 |
 | `tests/test_dropdown_full_text.py` | Dropdown text label overflow protection and ellipsis handling | 2 | 2 | 0 |
 | `tests/test_editable_during_playback.py` | Document editor read-only locking and post-playback restoration | 1 | 1 | 0 |
-| `tests/test_error_logger.py` | Structured crash logging, diagnostics formatting, and log rotation | 11 | 11 | 0 |
+| `tests/test_error_logger.py` | Structured crash logging, diagnostics formatting, and test session isolation | 11 | 11 | 0 |
 | `tests/test_export_filename.py` | Audio export path sanitization and multi-format filename generation | 5 | 5 | 0 |
 | `tests/test_fixed_pitch_and_dropdown_tick.py` | Pitch preservation across speed changes and active menu checkmarks | 4 | 4 | 0 |
 | `tests/test_generation_cancellation.py` | Instant worker cancellation, background thread termination, and HUD reset | 6 | 6 | 0 |
@@ -428,14 +451,17 @@ Automated testing was conducted on **29 November 2026** alongside the release of
 | `tests/test_pause_voice_switch.py` | Playback pause/resume cycles, voice hot-swapping, and position markers | 10 | 10 | 0 |
 | `tests/test_playback_seek_buttons.py` | Backward and forward 15-second skip buttons and seek boundaries | 10 | 10 | 0 |
 | `tests/test_shortcuts.py` | Keyboard accelerators (`Space`, `Escape`, `Ctrl+O`, `Ctrl+S`, `Ctrl+T`) | 16 | 16 | 0 |
+| `tests/test_software_updater.py` | GitHub release checking, OS-specific upgrade profiles, embedded icon, and Pango Markdown notes | 11 | 11 | 0 |
 | `tests/test_speed_dropdown.py` | Speech speed menu items (`Slower` through `Super Fast`) and model rates | 6 | 6 | 0 |
+| `tests/test_streaming_playback.py` | `StreamingPCMBuffer` seeking/EOF, Sentence-0 streaming TTFA, and parallel sentence order | 5 | 5 | 0 |
 | `tests/test_system_integrity.py` | Model discovery, metadata validation, and ONNX Runtime environment checks | 12 | 12 | 0 |
 | `tests/test_tab_navigation_buttons.py` | Tab bar hover chevrons, auto-scroll positioning, and crossfade signals | 6 | 6 | 0 |
 | `tests/test_tab_system.py` | Multi-tab document management, tab reordering, and close confirmation | 19 | 19 | 0 |
 | `tests/test_text_tools.py` | Sentence segmentation, symbol cleansing, paragraph gaps, and hyphenation | 56 | 56 | 0 |
+| `tests/test_voice_session_cache.py` | Bounded LRU ONNX session caching, provider fallback, and per-reader config isolation | 2 | 2 | 0 |
 | `tests/test_wikipedia_importer.py` | REST API autocomplete, Top 25 table scraping, and thumbnail caching | 25 | 25 | 0 |
 | `tests/test_word_wrap.py` | TextView margin calculations, word wrapping, and window resize adaptability | 10 | 10 | 0 |
-| **Total Test Suite** | **Comprehensive Full System & Regression Validation** | **333** | **333** | **0** |
+| **Total Test Suite** | **Comprehensive Full System & Regression Validation** | **366** | **366** | **0** |
 
 ---
 
@@ -444,21 +470,32 @@ Automated testing was conducted on **29 November 2026** alongside the release of
 ```
 ReadAloud/
 ├── data/
+│   ├── badges/                         # Download badges (Windows, AppImage, Flathub)
 │   ├── icons/                          # Application icons (scalable SVG & symbolic)
 │   ├── screenshots/                    # AppStream & GitHub showcase screenshots
 │   ├── im.zackarious.ReadAloud.desktop # Desktop entry definition
 │   ├── im.zackarious.ReadAloud.gschema # GSettings schema
-│   └── im.zackarious.ReadAloud.metainfo.xml.in # AppStream metadata
+│   └── im.zackarious.ReadAloud.metainfo.xml.in # AppStream metadata & release notes
 ├── models/                             # Bundled Piper ONNX voice models
 ├── po/                                 # Internationalization & gettext translations
+├── scripts/
+│   └── benchmark_synthesis.py          # Reproducible TTS latency & throughput benchmark
 ├── src/
-│   ├── main.py                         # Application entrypoint & GtkApplication
-│   ├── window.py                       # Main application window & UI logic
-│   ├── reader.py                       # Playback engine, GStreamer pipeline & export
+│   ├── main.py                         # Application entrypoint, About & Change Logs UI
+│   ├── window.py                       # Main application window, tabs & tag cleansing
+│   ├── reader.py                       # Streaming & parallel TTS engine, VoiceSessionCache & export
+│   ├── acceleration.py                 # GPU execution provider detection & CPU thread topology
+│   ├── audio_backend.py                # GStreamer & PortAudio streaming/buffer playback backends
+│   ├── software_updater.py             # OS-aware GitHub update checker, downloader & Markdown notes
 │   ├── pipervoice.py                   # Piper TTS model wrapper & discovery
+│   ├── document_importer.py            # TXT, MD, PDF & EPUB chapter importer
+│   ├── wikipedia_importer.py           # Wikipedia autocomplete search & Top 25 Trending importer
+│   ├── bubble.py                       # Floating always-on-top listener bubble
+│   ├── error_logger.py                 # Crash session tracking & structured error diagnostics
 │   ├── demos.py                        # Preset voice demos & configuration
 │   └── window.ui                       # GTK 4 UI blueprint/template
-├── im.zackarious.ReadAloud.json        # Flatpak manifest definition
+├── tests/                              # 32 automated regression test modules (366 tests)
+├── im.zackarious.ReadAloud.yaml        # Flatpak manifest definition
 ├── meson.build                         # Top-level Meson build definition
 └── README.md                           # Documentation
 ```

@@ -47,8 +47,48 @@ ensure_resources_loaded()
 
 from .window import ReadAloudWindow
 from .bubble import ListenerBubbleWindow
+from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9 - (3 December 2026) — Major New Release</em></p>
+<p>Version 1.9 is a major new release that overhauls ReadAloud's speech generation architecture with progressive sentence-level audio streaming (cutting Time-to-First-Audio by up to 40×), LRU neural voice session caching with background startup pre-warming, an adaptive multi-core CPU inference pipeline, cross-platform GPU hardware acceleration (DirectX 12 DirectML on Windows and NVIDIA CUDA support on Linux) with automatic CPU fallback, an OS-aware GitHub Software Update checker and downloader, expanded automatic symbol cleansing for hyphens and angle brackets (-, &gt;, &lt;), refreshed human-friendly documentation, and 366 automated regression tests.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Full-Document Blocking Wait Before Interactive Playback:</em> Removed the synchronous blocking constraint in src/reader.py that forced interactive speech playback to wait until every sentence in a document finished synthesizing before audio began playing. <em>Reason:</em> Waiting for entire long-form articles or chapters to synthesize caused 10–38 second startup delays; replaced with progressive audio streaming so playback starts immediately after the first sentence is ready.</li>
+  <li><em>Redundant Per-Playback ONNX Model Reloading &amp; Shared Config Mutation:</em> Removed unconditional PiperVoice.load() disk re-reads on every playback invocation and removed in-place mutation of shared PiperConfig.sample_rate in src/reader.py. <em>Reason:</em> Reloading 60–120 MB neural voice models from disk added 0.3–1.5 seconds of latency per click and risked pitch state bleed across runs; replaced with a thread-safe LRU session cache and isolated per-reader configuration copies.</li>
+  <li><em>CPU-Only Windows ONNX Runtime Dependency &amp; Static Shim Options:</em> Removed the CPU-only onnxruntime pin in requirements-windows.txt and static no-op SessionOptions placeholders in build_windows/onnxruntime_shim/__init__.py. <em>Reason:</em> Prevented Windows PCs with DirectX 12 graphics cards from using GPU acceleration and ignored intra-op CPU thread tuning; replaced with onnxruntime-directml C-API bindings and dynamic thread configuration.</li>
+  <li><em>Pre-Publication Flathub Store Link, Technical Walkthrough Bullet Lists &amp; Raw Update Notes View:</em> Removed the active Flathub store hyperlink and dense technical bullet lists from the feature walkthrough in README.md, as well as raw unformatted Gtk.TextView release note rendering and deprecated emblem-ok-symbolic icon lookups in src/software_updater.py. <em>Reason:</em> Linking to Flathub prior to store publication caused broken navigation, technical jargon obscured user benefits, emblem-ok-symbolic produced missing-icon placeholders in sandboxes, and raw Markdown displayed literal asterisks and hash symbols instead of rich typography.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Progressive Streaming Audio Playback Engine (StreamingPCMBuffer &amp; play_stream):</em> Added a thread-safe growable PCM streaming buffer in src/audio_backend.py integrated with seekable GStreamer appsrc pipelines and non-blocking resampled PortAudio (sounddevice) streams in src/reader.py. <em>Reason:</em> Cuts Time-to-First-Audio by 26× to 40× (down to ~213–355 ms on low/medium voices and ~944 ms on high voices) while preserving real-time word highlighting, ±15-second seeking, pause/resume, cached replay, and background WAV assembly for audio export.</li>
+  <li><em>LRU Voice Session Cache &amp; Startup Pre-Warming (VoiceSessionCache):</em> Added a bounded thread-safe LRU ONNX session cache (max_entries=2) in src/reader.py and background startup pre-warming (_prewarm_active_voice) in src/window.py. <em>Reason:</em> Eliminates model disk-read and graph-compilation overhead across repeated playbacks and makes even the first Read click instant.</li>
+  <li><em>Adaptive Multi-Core CPU Sentence Synthesis Pipeline:</em> Added a bounded sliding-window ThreadPoolExecutor pipeline in src/reader.py paired with compute_optimal_cpu_topology() in src/acceleration.py that synthesizes Sentence 0 immediately for minimum startup latency and parallelizes subsequent sentences across CPU workers for low/medium models while preserving full-core single-session execution for heavy &gt;85 MB high models. <em>Reason:</em> Accelerates total CPU synthesis by up to 1.94× without L3 cache thrashing or delayed cancellation.</li>
+  <li><em>Hardware &amp; GPU Acceleration Manager (src/acceleration.py &amp; win.hardware-acceleration):</em> Added automatic GPU execution provider discovery (CUDA, DirectML, ROCm, CoreML, OpenVINO), a 3-phoneme GPU warmup self-test with automatic CPU fallback, Windows DirectX 12 DirectML C-API bindings, optional one-click user-profile onnxruntime-gpu installation on Linux NVIDIA hosts, and a persistent Hardware Acceleration (Auto, GPU, CPU Only) menu selector. <em>Reason:</em> Unlocks dedicated GPU acceleration across platforms while guaranteeing zero crashes if GPU drivers or libraries are unavailable.</li>
+  <li><em>OS-Aware GitHub Software Update Checker (src/software_updater.py &amp; app.check-updates):</em> Added a native Libadwaita Software Update feature accessible from the primary menu and About window that queries GitHub Releases (with HTTP rate-limit redirect fallback), detects the user's OS, CPU architecture, and installation method (Windows x64 Installer vs Portable, Windows ARM64, Linux AppImage, Debian/Ubuntu .deb, Flatpak, Generic Linux, and macOS Universal), and provides tailored upgrade steps, copyable CLI commands, and an in-app downloader with live MB/s speed telemetry. <em>Reason:</em> Provides a privacy-respecting, user-initiated update workflow tailored to each user's exact operating system and upgrade path.</li>
+  <li><em>Automatic Hyphen and Angle-Bracket Symbol Removal (-, &gt;, &lt;):</em> Added clean_hyphen_symbols() and clean_angle_symbols() in src/window.py along with live keystroke suppression when Automatically Remove All Tags is enabled. <em>Reason:</em> Strips Markdown bullet dashes, horizontal dividers, blockquote markers (&gt;), arrows (--&gt;), and angle brackets while separating hyphenated words with spaces for smooth speech pronunciation.</li>
+  <li><em>Reproducible TTS Synthesis Benchmark Harness (scripts/benchmark_synthesis.py):</em> Added a CLI benchmark tool measuring cold load time, Time-to-First-Audio, total synthesis duration, and Real-Time Factor across voice qualities and worker configurations. <em>Reason:</em> Enables repeatable performance verification across CPU and GPU hardware.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Human-Readable GitHub Feature Walkthrough &amp; v1.9 Documentation (README.md):</em> Rewrote all 7 core feature walkthrough sections in clear, approachable prose, added a direct Windows Setup download callout beneath the overview, removed obsolete 3-speed documentation, documented streaming playback, GPU acceleration, software updates, and expanded tag cleansing, and updated test verification metrics. <em>Reason:</em> Keeps documentation welcoming for everyday users and strictly synchronized with Version 1.9 capabilities.</li>
+  <li><em>Bundled Application Vector Icon in GResource (src/readaloud.gresource.xml):</em> Embedded im.zackarious.ReadAloud.svg inside the compiled GResource bundle and updated AboutReadAloudWindow and SoftwareUpdateDialog to render via create_app_icon_image(). <em>Reason:</em> Guarantees crisp application icon rendering inside Flatpak sandboxes, portable builds, and uninstalled source environments.</li>
+  <li><em>Automated Regression Test Suite Expansion (366 Tests):</em> Added tests/test_acceleration.py, tests/test_voice_session_cache.py, tests/test_streaming_playback.py, and tests/test_software_updater.py and expanded tests/test_auto_remove_tags_and_font_popup.py to 366 total automated tests across 32 modules (100% pass rate). <em>Reason:</em> Protects GPU fallback logic, session cache isolation, parallel sentence ordering, streaming seek bounds, symbol cleansing, and OS upgrade path resolution against regressions.</li>
+  <li><em>Wikimedia-Compliant User-Agent Header:</em> Updated user-agent string to ReadAloud/1.9 (parolu on GitHub; contact@readaloud.app) in src/wikipedia_importer.py. <em>Reason:</em> Maintains strict compliance with Wikimedia Foundation User-Agent policies for the major 1.9 release.</li>
+  <li><em>Major Application Version Increment (1.9):</em> Updated application version to 1.9 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Marks the major Version 1.9 milestone release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Native Libadwaita Software Update Dialog &amp; Rich Markdown Release Notes:</em> Styled SoftwareUpdateDialog with a hero status card featuring the embedded ReadAloud megaphone icon, detected OS/package badge, copyable monospace CLI command rows with toast confirmation, live download progress bars, and Pango-formatted release notes converting Markdown headings, bold/italic text, inline code, and nested bullets into clean Libadwaita typography. <em>Reason:</em> Eliminates missing-icon placeholders and raw Markdown asterisks/hashes, matching the visual polish of the Change Logs tab.</li>
+  <li><em>Near-Instant Interactive Playback Engagement:</em> Dismissed the blocking generation overlay as soon as Sentence 1 begins streaming during interactive reading so yellow word highlighting and playback transport buttons engage in under a second. <em>Reason:</em> Provides immediate visual and auditory responsiveness while preserving the countdown progress HUD for full-file audio exports.</li>
+  <li><em>Hardware Acceleration &amp; Check for Updates Menu Controls:</em> Added the Hardware Acceleration radio submenu (Auto, GPU, CPU Only) and Check for Updates… item to the primary menu in src/window.ui, plus a Check for Updates button in the About dialog. <em>Reason:</em> Surfaces performance and update controls cleanly within the standard GNOME/Libadwaita menu hierarchy.</li>
+  <li><em>High-Legibility Transparent "Coming soon !" Flathub Badge:</em> Updated data/badges/download-flathub.png and data/badges/download-flathub.svg with bold-italic typography and full outer alpha transparency. <em>Reason:</em> Clearly communicates pending Flathub availability while blending cleanly against both light and dark GitHub themes.</li>
+</ul>
+
 <p><em>Version 1.8.21 - (29 November 2026)</em></p>
 <p>Version 1.8.21 introduces an in-process native Libadwaita setup and download window with pause/resume controls and live speed metrics for the standalone Linux AppImage, establishes cross-version Python runtime compatibility hooks enabling flawless neural speech synthesis on host environments running Python 3.13+, isolates development test runners from user session markers to prevent false-positive crash recovery dialogs, and hardens relocatable resource loading across portable packaging targets.</p>
 
@@ -1249,8 +1289,10 @@ APP_DESCRIPTION = (
     "ReadAloud is a modern, privacy-focused text-to-speech desktop application "
     "crafted with GTK4 and Libadwaita. Powered by the high-performance Piper neural "
     "speech engine, ReadAloud transforms your written text into rich, natural-sounding "
-    "audio across diverse voices, accents, pitches, and speeds—complete with synchronized "
-    "word highlighting, seamless playback controls, preset demos, and voice-optimized audio export.\n\n"
+    "audio across diverse voices, accents, pitches, and speeds—complete with near-instant "
+    "progressive streaming playback, optional GPU and multi-core hardware acceleration, "
+    "synchronized word highlighting, seamless playback controls, preset demos, and "
+    "voice-optimized audio export.\n\n"
     "Unlike conventional cloud-based voice assistants and commercial speech tools, ReadAloud "
     "is completely offline. Every syllable is synthesized locally on your own machine using "
     "efficient on-device neural models. ReadAloud requires zero internet connection, contains "
@@ -1604,7 +1646,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.8.21 - (29 November 2026)')
+    version = GObject.Property(type=str, default='Version 1.9 - (3 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -1695,9 +1737,7 @@ class AboutReadAloudWindow(Adw.Window):
         clamp.set_child(box)
 
         # App Icon
-        icon = Gtk.Image.new_from_icon_name("im.zackarious.ReadAloud")
-        icon.set_pixel_size(96)
-        icon.set_halign(Gtk.Align.CENTER)
+        icon = create_app_icon_image(96)
         box.append(icon)
 
         # App Title
@@ -1712,7 +1752,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.8.21 - (29 November 2026)")
+        ver_label = Gtk.Label(label="Version 1.9 - (3 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -1742,12 +1782,20 @@ class AboutReadAloudWindow(Adw.Window):
 
         website_btn = Gtk.LinkButton.new_with_label(self.website, _("Website"))
         issue_btn = Gtk.LinkButton.new_with_label(self.issue_url, _("Report an Issue"))
+        updates_btn = Gtk.Button(label=_("Check for Updates"))
+        updates_btn.set_tooltip_text(_("Check GitHub Releases for newer versions and OS upgrade instructions"))
+        updates_btn.add_css_class("flat")
+        updates_btn.connect(
+            "clicked",
+            lambda *_: SoftwareUpdateDialog(current_version=self.version, transient_for=self).present(),
+        )
         error_log_btn = Gtk.Button(label=_("Error Log"))
         error_log_btn.set_tooltip_text(_("View application error log and diagnostic history"))
         error_log_btn.add_css_class("flat")
         error_log_btn.connect("clicked", lambda *_: ErrorLogViewerDialog(transient_for=self).present())
         links_box.append(website_btn)
         links_box.append(issue_btn)
+        links_box.append(updates_btn)
         links_box.append(error_log_btn)
         box.append(links_box)
 
@@ -2037,15 +2085,17 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self):
+    def __init__(self, version: str = "1.9"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
         super().__init__(application_id='im.zackarious.ReadAloud',
                          flags=app_flags)
+        self.app_version = version
         self.create_action('quit', self._on_quit_action, ['<primary>q'])
         self.create_action('about', self.on_about_action)
         self.create_action('changelog', self.on_changelog_action)
+        self.create_action('check-updates', self.on_check_updates_action)
         self.create_action('error-log', self.on_error_log_action)
         self.create_action('toggle-bubble', self.on_toggle_bubble_action)
         self.bubble = None
@@ -2147,6 +2197,14 @@ class ReadAloudApplication(Adw.Application):
         about.stack.set_visible_child_name("changelogs")
         about.present()
 
+    def on_check_updates_action(self, widget, _):
+        """Callback for the app.check-updates action to present the Software Update dialog."""
+        dialog = SoftwareUpdateDialog(
+            current_version=getattr(self, "app_version", "1.9"),
+            transient_for=self.props.active_window,
+        )
+        dialog.present()
+
     def on_error_log_action(self, widget, _):
         """Callback for the app.error-log action to present Error Log viewer directly."""
         dialog = ErrorLogViewerDialog(transient_for=self.props.active_window)
@@ -2180,7 +2238,7 @@ def main(version):
     except Exception:
         pass
     ensure_resources_loaded()
-    app = ReadAloudApplication()
+    app = ReadAloudApplication(version=version)
     result = app.run(sys.argv)
     try:
         from .error_logger import mark_clean_exit
@@ -2190,4 +2248,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.8.21")
+    main("1.9")

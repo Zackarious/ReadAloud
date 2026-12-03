@@ -10,6 +10,7 @@ import time
 import wave
 import threading
 from pathlib import Path
+from typing import Any
 
 # Try importing GStreamer
 HAS_GST = False
@@ -22,12 +23,18 @@ try:
 except Exception:
     HAS_GST = False
 
+HAS_NUMPY = False
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except Exception:
+    HAS_NUMPY = False
+
 # Try importing sounddevice for native fallback playback
 HAS_SOUNDDEVICE = False
 try:
     import sounddevice as sd
-    import numpy as np
-    HAS_SOUNDDEVICE = True
+    HAS_SOUNDDEVICE = HAS_NUMPY
 except Exception:
     HAS_SOUNDDEVICE = False
 
@@ -80,10 +87,163 @@ def get_best_gst_audio_sink() -> str | None:
     return None
 
 
+class StreamingPCMBuffer:
+    """Thread-safe growable 16-bit mono PCM buffer for progressive streaming playback & seeking."""
+
+    def __init__(self, sample_rate: int, channels: int = 1):
+        self.sample_rate = max(1, int(sample_rate))
+        self.channels = max(1, int(channels))
+        self.bytes_per_frame = 2 * self.channels
+        self._buf = bytearray()
+        self._eof = False
+        self._aborted = False
+        self._cond = threading.Condition()
+
+    @property
+    def is_eof(self) -> bool:
+        with self._cond:
+            return self._eof
+
+    @property
+    def is_aborted(self) -> bool:
+        with self._cond:
+            return self._aborted
+
+    @property
+    def total_frames(self) -> int:
+        with self._cond:
+            return len(self._buf) // self.bytes_per_frame
+
+    def available_duration(self) -> float:
+        with self._cond:
+            frames = len(self._buf) // self.bytes_per_frame
+            return frames / float(self.sample_rate)
+
+    def append_int16_bytes(self, pcm_bytes: bytes | bytearray | memoryview) -> None:
+        if not pcm_bytes:
+            return
+        with self._cond:
+            if self._aborted:
+                return
+            usable = (len(pcm_bytes) // self.bytes_per_frame) * self.bytes_per_frame
+            if usable > 0:
+                self._buf.extend(pcm_bytes[:usable])
+                self._cond.notify_all()
+
+    def mark_eof(self) -> None:
+        with self._cond:
+            self._eof = True
+            self._cond.notify_all()
+
+    def mark_aborted(self) -> None:
+        with self._cond:
+            self._aborted = True
+            self._eof = True
+            self._cond.notify_all()
+
+    def wake_waiters(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    def read_frames_blocking(
+        self,
+        frame_offset: int,
+        max_frames: int,
+        stop_check=None,
+        wait_slice: float = 0.05,
+    ) -> tuple[bytes, int, bool]:
+        """Blocks until at least 1 frame is available at frame_offset, EOF is reached, or stop_check() is True.
+
+        Returns (raw_bytes, frames_read, reached_eof).
+        """
+        frame_offset = max(0, int(frame_offset))
+        max_frames = max(1, int(max_frames))
+        start_byte = frame_offset * self.bytes_per_frame
+
+        with self._cond:
+            while True:
+                if self._aborted or (stop_check and stop_check()):
+                    return b"", 0, True
+
+                avail_bytes = len(self._buf) - start_byte
+                avail_frames = avail_bytes // self.bytes_per_frame
+                if avail_frames > 0:
+                    take_frames = min(max_frames, avail_frames)
+                    end_byte = start_byte + take_frames * self.bytes_per_frame
+                    return bytes(self._buf[start_byte:end_byte]), take_frames, False
+
+                if self._eof:
+                    return b"", 0, True
+
+                self._cond.wait(timeout=wait_slice)
+
+    def read_resampled_float32_nonblocking(
+        self,
+        out_frame_offset: int,
+        out_frames: int,
+        target_sample_rate: int,
+    ) -> tuple[Any, int, bool]:
+        """Non-blocking read for real-time PortAudio callback, with optional sample-rate interpolation.
+
+        Returns (float32_2d_array_or_None, out_frames_produced, reached_final_eof).
+        """
+        if not HAS_NUMPY:
+            return None, 0, True
+
+        target_sr = max(1, int(target_sample_rate))
+        ratio = self.sample_rate / float(target_sr)
+
+        with self._cond:
+            if self._aborted:
+                return None, 0, True
+
+            total_src_frames = len(self._buf) // self.bytes_per_frame
+            total_out_frames = int(total_src_frames / ratio) if target_sr != self.sample_rate else total_src_frames
+
+            remaining_out = total_out_frames - out_frame_offset
+            if remaining_out <= 0:
+                return None, 0, self._eof
+
+            take_out = min(out_frames, remaining_out)
+            if target_sr == self.sample_rate:
+                b_start = out_frame_offset * self.bytes_per_frame
+                b_end = (out_frame_offset + take_out) * self.bytes_per_frame
+                arr = np.frombuffer(self._buf, dtype=np.int16, count=take_out * self.channels, offset=b_start)
+                out = (arr.astype(np.float32) / 32768.0).reshape(-1, self.channels)
+                return out, take_out, False
+
+            # Linear interpolation across the small callback window
+            src_start = int(out_frame_offset * ratio)
+            src_end = min(total_src_frames, int((out_frame_offset + take_out) * ratio) + 2)
+            src_count = max(1, src_end - src_start)
+            b_start = src_start * self.bytes_per_frame
+            raw = np.frombuffer(self._buf, dtype=np.int16, count=src_count * self.channels, offset=b_start)
+            src_float = (raw.astype(np.float32) / 32768.0).reshape(-1, self.channels)
+
+            positions = (np.arange(out_frame_offset, out_frame_offset + take_out, dtype=np.float64) * ratio) - src_start
+            positions = np.clip(positions, 0.0, max(0.0, len(src_float) - 1.0))
+            idx_low = positions.astype(np.int64)
+            idx_high = np.minimum(idx_low + 1, len(src_float) - 1)
+            frac = (positions - idx_low).astype(np.float32)[:, None]
+            interp = src_float[idx_low] * (1.0 - frac) + src_float[idx_high] * frac
+            return interp.astype(np.float32), take_out, False
+
+
 class BaseAudioPlayer:
     """Abstract interface for audio playback with position tracking."""
+    supports_streaming: bool = False
+
     def play(self, file_path: str, on_eos=None, on_error=None, start_paused=False) -> bool:
         raise NotImplementedError
+
+    def play_stream(
+        self,
+        pcm_buffer: StreamingPCMBuffer,
+        on_eos=None,
+        on_error=None,
+        start_paused=False,
+    ) -> bool:
+        return False
 
     def pause(self) -> bool:
         raise NotImplementedError
@@ -105,6 +265,7 @@ class BaseAudioPlayer:
 
 class GStreamerAudioPlayer(BaseAudioPlayer):
     """Audio player using GStreamer 1.0 (default on Linux and supported on Windows with GStreamer)."""
+    supports_streaming: bool = True
 
     def __init__(self):
         self._pipeline = None
@@ -112,6 +273,9 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
         self._watch_added = False
         self._is_paused = False
         self._stopped = False
+        self._seeking = False
+        self._stream_buffer: StreamingPCMBuffer | None = None
+        self._stream_frame_offset = 0
         self._on_eos = None
         self._on_error = None
 
@@ -169,6 +333,111 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
             self._on_error(str(last_error or "Failed to create any GStreamer audio pipeline"))
         return False
 
+    def play_stream(
+        self,
+        pcm_buffer: StreamingPCMBuffer,
+        on_eos=None,
+        on_error=None,
+        start_paused=False,
+    ) -> bool:
+        self.stop()
+        self._stopped = False
+        self._seeking = False
+        self._is_paused = start_paused
+        self._stream_buffer = pcm_buffer
+        self._stream_frame_offset = 0
+        self._on_eos = on_eos
+        self._on_error = on_error
+
+        if not HAS_GST:
+            if self._on_error:
+                self._on_error("GStreamer is not available")
+            return False
+
+        rate = pcm_buffer.sample_rate
+        channels = pcm_buffer.channels
+        chunk_frames = max(1024, rate // 5)  # ~200ms per push-buffer
+
+        available_sinks = [s for s in get_gst_audio_sink_candidates() if Gst.ElementFactory.find(s)]
+        if not available_sinks:
+            available_sinks = ["autoaudiosink"]
+
+        def _on_need_data(src, _length):
+            if self._stopped or self._seeking or self._stream_buffer is None:
+                return
+            raw, n_frames, is_eof = self._stream_buffer.read_frames_blocking(
+                self._stream_frame_offset,
+                chunk_frames,
+                stop_check=lambda: self._stopped or self._seeking,
+            )
+            if self._stopped or self._seeking:
+                return
+            if n_frames > 0:
+                buf = Gst.Buffer.new_wrapped(raw)
+                buf.pts = int(self._stream_frame_offset * Gst.SECOND // rate)
+                buf.duration = int(n_frames * Gst.SECOND // rate)
+                self._stream_frame_offset += n_frames
+                src.emit("push-buffer", buf)
+            elif is_eof:
+                src.emit("end-of-stream")
+
+        def _on_seek_data(_src, offset_ns):
+            if self._stream_buffer is None:
+                return False
+            max_frames = self._stream_buffer.total_frames
+            target_frame = max(0, min(max_frames, int(offset_ns * rate // Gst.SECOND)))
+            self._stream_frame_offset = target_frame
+            self._seeking = False
+            return True
+
+        last_error = None
+        for sink in available_sinks:
+            try:
+                pipeline_str = (
+                    f"appsrc name=src format=time stream-type=seekable max-bytes={rate * channels * 2} "
+                    f"! audioconvert ! audioresample ! {sink}"
+                )
+                pipeline = Gst.parse_launch(pipeline_str)
+                if not pipeline:
+                    continue
+
+                src = pipeline.get_by_name("src")
+                caps = Gst.Caps.from_string(
+                    f"audio/x-raw,format=S16LE,channels={channels},rate={rate},layout=interleaved"
+                )
+                src.set_property("caps", caps)
+                src.connect("need-data", _on_need_data)
+                src.connect("seek-data", _on_seek_data)
+
+                bus = pipeline.get_bus()
+                bus.add_signal_watch()
+                self._watch_added = True
+                bus.connect("message", self._on_bus_message)
+
+                initial_state = Gst.State.PAUSED if start_paused else Gst.State.PLAYING
+                ret = pipeline.set_state(initial_state)
+                if ret == Gst.StateChangeReturn.FAILURE:
+                    try:
+                        if self._watch_added:
+                            bus.remove_signal_watch()
+                            self._watch_added = False
+                    except Exception:
+                        pass
+                    pipeline.set_state(Gst.State.NULL)
+                    continue
+
+                self._pipeline = pipeline
+                self._bus = bus
+                return True
+            except Exception as e:
+                last_error = e
+                continue
+
+        self.stop()
+        if self._on_error:
+            self._on_error(str(last_error or "Failed to create streaming GStreamer pipeline"))
+        return False
+
     def _on_bus_message(self, bus, message):
         if message.type == Gst.MessageType.EOS:
             self.stop()
@@ -196,7 +465,10 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
 
     def stop(self):
         self._stopped = True
+        self._seeking = False
         self._is_paused = False
+        if self._stream_buffer is not None:
+            self._stream_buffer.wake_waiters()
         if self._pipeline:
             try:
                 if self._watch_added and self._bus:
@@ -207,6 +479,7 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
             self._pipeline.set_state(Gst.State.NULL)
             self._pipeline = None
             self._bus = None
+        self._stream_buffer = None
 
     def get_position(self) -> float:
         if self._pipeline:
@@ -224,14 +497,25 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
                 return False
             success_dur, dur_ns = self._pipeline.query_duration(Gst.Format.TIME)
             max_ns = dur_ns if (success_dur and dur_ns > 0) else None
+            if max_ns is None and self._stream_buffer is not None:
+                avail_s = self._stream_buffer.available_duration()
+                if avail_s > 0:
+                    max_ns = int(avail_s * Gst.SECOND)
+
             delta_ns = int(seconds_delta * Gst.SECOND)
             target_ns = max(0, pos_ns + delta_ns)
             if max_ns is not None:
                 target_ns = min(target_ns, max(0, max_ns - int(0.2 * Gst.SECOND)))
+
+            if self._stream_buffer is not None:
+                self._seeking = True
+                self._stream_buffer.wake_waiters()
             flags = Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT
             res = self._pipeline.seek_simple(Gst.Format.TIME, flags, target_ns)
+            self._seeking = False
             return bool(res)
         except Exception:
+            self._seeking = False
             return False
 
 
@@ -240,10 +524,13 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
     Pure Python/C fallback audio player using sounddevice and numpy.
     Provides sample-accurate position tracking on Windows without GStreamer.
     """
+    supports_streaming: bool = True
 
     def __init__(self):
         self._stream = None
         self._audio_data = None
+        self._stream_buffer: StreamingPCMBuffer | None = None
+        self._stream_reached_eof = False
         self._sample_rate = 22050
         self._current_frame = 0
         self._is_paused = False
@@ -335,6 +622,81 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
                 self._on_error(str(e))
             return False
 
+    def play_stream(
+        self,
+        pcm_buffer: StreamingPCMBuffer,
+        on_eos=None,
+        on_error=None,
+        start_paused=False,
+    ) -> bool:
+        self.stop()
+        if not HAS_SOUNDDEVICE:
+            if on_error:
+                on_error("sounddevice is not available")
+            return False
+
+        self._stopped = False
+        self._is_paused = start_paused
+        self._stream_buffer = pcm_buffer
+        self._stream_reached_eof = False
+        self._on_eos = on_eos
+        self._on_error = on_error
+        self._current_frame = 0
+        self._sample_rate = pcm_buffer.sample_rate
+        n_channels = pcm_buffer.channels
+
+        try:
+            try:
+                dev_info = sd.query_devices(kind='output')
+                dev_sr = int(dev_info.get('default_samplerate', self._sample_rate))
+                if dev_sr in (44100, 48000, 96000) and dev_sr != self._sample_rate:
+                    self._sample_rate = dev_sr
+            except Exception:
+                pass
+
+            def callback(outdata, frames, _time_info, _status):
+                with self._lock:
+                    if self._stopped or self._is_paused or self._stream_buffer is None:
+                        outdata.fill(0)
+                        return
+
+                    chunk, produced, final_eof = self._stream_buffer.read_resampled_float32_nonblocking(
+                        self._current_frame,
+                        frames,
+                        self._sample_rate,
+                    )
+                    if produced <= 0:
+                        outdata.fill(0)
+                        if final_eof:
+                            self._stream_reached_eof = True
+                            raise sd.CallbackStop()
+                        # Transient underrun while producer is still synthesizing: stay silent without advancing
+                        return
+
+                    outdata[:produced] = chunk
+                    if produced < frames:
+                        outdata[produced:].fill(0)
+                    self._current_frame += produced
+
+            def finished_callback():
+                if not self._stopped and self._stream_reached_eof:
+                    if self._on_eos:
+                        self._on_eos()
+
+            self._stream = sd.OutputStream(
+                samplerate=self._sample_rate,
+                channels=n_channels,
+                callback=callback,
+                finished_callback=finished_callback,
+            )
+            self._stream.start()
+            return True
+        except Exception as e:
+            self.stop()
+            if self._on_error:
+                self._on_error(str(e))
+            return False
+
     def pause(self) -> bool:
         with self._lock:
             self._is_paused = True
@@ -350,6 +712,8 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
             self._stopped = True
             self._is_paused = False
             self._audio_data = None
+            self._stream_buffer = None
+            self._stream_reached_eof = False
             self._current_frame = 0
 
         if self._stream:
@@ -362,17 +726,24 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
 
     def get_position(self) -> float:
         with self._lock:
-            if self._audio_data is not None and self._sample_rate > 0:
+            if (self._audio_data is not None or self._stream_buffer is not None) and self._sample_rate > 0:
                 return self._current_frame / float(self._sample_rate)
         return -1.0
 
     def seek(self, seconds_delta: float) -> bool:
         with self._lock:
-            if self._audio_data is None or self._sample_rate <= 0:
+            if self._sample_rate <= 0:
+                return False
+            if self._audio_data is not None:
+                total_sec = len(self._audio_data) / float(self._sample_rate)
+            elif self._stream_buffer is not None:
+                total_sec = self._stream_buffer.available_duration()
+                if total_sec <= 0:
+                    return False
+            else:
                 return False
             current_sec = self._current_frame / float(self._sample_rate)
             target_sec = max(0.0, current_sec + seconds_delta)
-            total_sec = len(self._audio_data) / float(self._sample_rate)
             target_sec = min(target_sec, max(0.0, total_sec - 0.2))
             self._current_frame = int(target_sec * self._sample_rate)
             return True

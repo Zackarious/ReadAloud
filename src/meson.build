@@ -36,10 +36,12 @@ readaloud_sources = [
   'vocxpo.py',
   'demos.py',
   'paths.py',
+  'acceleration.py',
   'audio_backend.py',
   'document_importer.py',
   'wikipedia_importer.py',
   'error_logger.py',
+  'software_updater.py',
 ]
 
 install_data(readaloud_sources, install_dir: moduledir)

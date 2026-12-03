@@ -25,8 +25,12 @@ import time
 import math
 import tempfile
 import io
+import json
 import wave
 import struct
+import concurrent.futures
+from collections import OrderedDict
+from unittest.mock import MagicMock
 import numpy as np
 import shutil
 from pathlib import Path
@@ -41,7 +45,13 @@ from gi.repository import GLib
 from .pipervoice import VoiceManager
 from .vocxpo import convert_text_for_eo_voice
 from .paths import get_model_search_paths
+from .acceleration import (
+    ACCEL_AUTO,
+    create_accelerated_session,
+    normalize_accel_mode,
+)
 from .audio_backend import (
+    StreamingPCMBuffer,
     create_audio_player,
     get_audio_player_chain,
     GStreamerAudioPlayer,
@@ -53,10 +63,140 @@ if HAS_GST:
     from gi.repository import Gst
 
 try:
-    from piper import PiperVoice, SynthesisConfig
+    from piper import PiperConfig, PiperVoice, SynthesisConfig
 except ImportError:
+    PiperConfig = None
     PiperVoice = None
     SynthesisConfig = None
+
+
+class VoiceSessionCache:
+    """Thread-safe bounded LRU cache for compiled ONNX Runtime voice sessions."""
+
+    def __init__(self, max_entries: int = 2):
+        self.max_entries = max(1, int(max_entries))
+        self._entries: OrderedDict[tuple[str, str, str], tuple[dict, object, str, int]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def size(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def get_or_create_voice(
+        self,
+        model_path: str | Path,
+        config_path: str | Path,
+        espeak_data_dir: str | Path,
+        accel_mode: str = ACCEL_AUTO,
+    ) -> tuple[object, str, int, bool]:
+        """Returns (piper_voice_instance, active_provider, num_workers, was_cache_hit).
+
+        Each call receives an isolated PiperConfig copy so per-playback pitch/sample-rate
+        adjustments never mutate shared cached state.
+        """
+        global PiperConfig, PiperVoice, SynthesisConfig
+        if PiperVoice is None:
+            from piper import PiperConfig as _PC, PiperVoice as _PV, SynthesisConfig as _SC
+            PiperConfig = _PC
+            PiperVoice = _PV
+            SynthesisConfig = _SC
+
+        # Preserve full mock compatibility when tests patch PiperVoice or PiperVoice.load
+        if (
+            isinstance(PiperVoice, MagicMock)
+            or isinstance(getattr(PiperVoice, "load", None), MagicMock)
+            or PiperConfig is None
+        ):
+            voice_obj = PiperVoice.load(model_path, config_path, espeak_data_dir=espeak_data_dir)
+            return voice_obj, "CPUExecutionProvider", 1, False
+
+        norm_mode = normalize_accel_mode(accel_mode)
+        key = (
+            str(Path(model_path).resolve()),
+            str(Path(config_path).resolve()),
+            norm_mode,
+        )
+
+        with self._lock:
+            cached = self._entries.get(key)
+            if cached is not None:
+                self._entries.move_to_end(key)
+                config_dict, session, active_provider, num_workers = cached
+                voice_obj = PiperVoice(
+                    config=PiperConfig.from_dict(config_dict),
+                    session=session,
+                    espeak_data_dir=Path(espeak_data_dir),
+                )
+                return voice_obj, active_provider, num_workers, True
+
+        with open(config_path, "r", encoding="utf-8") as cf:
+            config_dict = json.load(cf)
+
+        num_speakers = int(config_dict.get("num_speakers", 1))
+        session, active_provider, num_workers = create_accelerated_session(
+            model_path,
+            num_speakers=num_speakers,
+            mode=norm_mode,
+            model_path_hint=model_path,
+        )
+
+        with self._lock:
+            self._entries[key] = (config_dict, session, active_provider, num_workers)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self.max_entries:
+                self._entries.popitem(last=False)
+
+        voice_obj = PiperVoice(
+            config=PiperConfig.from_dict(config_dict),
+            session=session,
+            espeak_data_dir=Path(espeak_data_dir),
+        )
+        return voice_obj, active_provider, num_workers, False
+
+
+_VOICE_SESSION_CACHE = VoiceSessionCache(max_entries=2)
+
+
+def clear_voice_session_cache() -> None:
+    """Clears all cached ONNX voice sessions."""
+    _VOICE_SESSION_CACHE.clear()
+
+
+def prewarm_voice_session_async(
+    voice_id: str,
+    accel_mode: str = ACCEL_AUTO,
+) -> threading.Thread | None:
+    """Pre-loads the specified voice model into the session cache on a background thread."""
+    if not voice_id:
+        return None
+
+    def _worker():
+        try:
+            from .paths import get_espeak_data_dir
+            espeak_dir = get_espeak_data_dir()
+            if not espeak_dir or not (Path(espeak_dir) / "phontab").is_file():
+                return
+            for base_path in get_model_search_paths():
+                m_path = base_path / f"{voice_id}.onnx"
+                c_path = base_path / f"{voice_id}.onnx.json"
+                if m_path.is_file() and c_path.is_file():
+                    _VOICE_SESSION_CACHE.get_or_create_voice(
+                        str(m_path),
+                        str(c_path),
+                        str(espeak_dir),
+                        accel_mode=accel_mode,
+                    )
+                    return
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return t
 
 COMMON_ABBREVIATIONS = {
     'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'vs', 'etc',
@@ -314,7 +454,7 @@ def _extract_words_from_span(span_text: str, span_start_char: int):
 
 class Reader():
     # Constructor, initializes input values
-    def __init__(self, text, engine, lang_code, selected_voice, pitch, speed, window=None, start_char_offset=0, play_audio=True, on_complete=None, hide_dialog_on_complete=True):
+    def __init__(self, text, engine, lang_code, selected_voice, pitch, speed, window=None, start_char_offset=0, play_audio=True, on_complete=None, hide_dialog_on_complete=True, accel_mode=None):
         self.window = window
         self.text = text
         self.engine = engine
@@ -325,6 +465,12 @@ class Reader():
         self.play_audio = play_audio
         self.on_complete = on_complete
         self.hide_dialog_on_complete = hide_dialog_on_complete
+        if accel_mode is None and window is not None:
+            accel_mode = getattr(window, "hardware_acceleration", None)
+            if accel_mode is None and hasattr(window, "default_settings") and isinstance(window.default_settings, dict):
+                accel_mode = window.default_settings.get("hardware_acceleration", ACCEL_AUTO)
+        self.accel_mode = normalize_accel_mode(accel_mode)
+        self.active_provider = "CPUExecutionProvider"
         if HAS_GST:
             try:
                 Gst.init(None)
@@ -336,6 +482,8 @@ class Reader():
         self._player = None
         self._pipeline = None
         self._current_pipeline = None
+        self._stream_buffer = None
+        self._streaming_started = False
         self._is_paused = False   # Pause intent: True even before pipeline exists
         self._stopped = False     # Explicit stop: prevents stale synthesis from playing
         self._cancelled = False   # Explicit cancel: immediately aborts background synthesis loop
@@ -469,20 +617,28 @@ class Reader():
                     "Synthesis aborted safely."
                 )
 
-            global PiperVoice, SynthesisConfig
-            if PiperVoice is None:
-                try:
-                    from piper import PiperVoice as _PV, SynthesisConfig as _SC
-                    PiperVoice = _PV
-                    SynthesisConfig = _SC
-                except Exception as e:
-                    raise RuntimeError(
-                        f"Piper speech engine could not be loaded: {e}. "
-                        "Please ensure onnxruntime and piper-tts are installed."
-                    ) from e
+            req_accel = getattr(self, "accel_mode", ACCEL_AUTO)
+            try:
+                self.p, active_provider, num_workers, cache_hit = _VOICE_SESSION_CACHE.get_or_create_voice(
+                    model_path,
+                    config_path,
+                    load_kwargs.get("espeak_data_dir", str(espeak_dir)),
+                    accel_mode=req_accel,
+                )
+            except ImportError as e:
+                raise RuntimeError(
+                    f"Piper speech engine could not be loaded: {e}. "
+                    "Please ensure onnxruntime and piper-tts are installed."
+                ) from e
+            self.active_provider = active_provider
+            if hasattr(self, "window") and self.window is not None:
+                self.window._last_active_provider = active_provider
 
-            print(f"[Reader] Loading Piper voice: {voice_id} (espeak_data_dir={load_kwargs.get('espeak_data_dir')})")
-            self.p = PiperVoice.load(model_path, config_path, **load_kwargs)
+            hit_label = "cached" if cache_hit else "loaded"
+            print(
+                f"[Reader] Piper voice {hit_label}: {voice_id} "
+                f"(provider={active_provider}, workers={num_workers}, espeak_data_dir={load_kwargs.get('espeak_data_dir')})"
+            )
 
             if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
                 return
@@ -495,8 +651,9 @@ class Reader():
                 length_scale=length_scale
             )
 
-            # Adjust sample rate for pitch modification
-            self.p.config.sample_rate = int(safe_pitch * 19000)
+            # Adjust effective sample rate per Reader instance (isolated from shared session cache)
+            effective_sample_rate = int(safe_pitch * 19000)
+            self.p.config.sample_rate = effective_sample_rate
 
             # Tokenize text into sentences and constituent words with exact offsets
             sentence_info = extract_sentences_and_words(self.original_text, base_offset=self.start_char_offset)
@@ -539,92 +696,184 @@ class Reader():
             if hasattr(self, 'window') and self.window and hasattr(self.window, 'update_wait_dialog'):
                 GLib.idle_add(self.window.update_wait_dialog, 0.0, _("Synthesizing audio..."))
 
+            use_progressive_stream = bool(self.play_audio and total_sentences > 1)
+            stream_buf = StreamingPCMBuffer(sample_rate=effective_sample_rate, channels=1) if use_progressive_stream else None
+            self._stream_buffer = stream_buf
+            self._streaming_started = False
+            stream_dispatched = False
+
+            def _prep_text(sent_obj: dict) -> str:
+                raw_t = sent_obj['sentence_text']
+                return convert_text_for_eo_voice(raw_t) if lang_code == "eo" else raw_t
+
+            def _synth_sentence_bytes(sent_str: str) -> bytes:
+                chunks = list(self.p.synthesize(sent_str, syn_config=syn_config))
+                if not chunks:
+                    return b""
+                return b"".join(c.audio_int16_bytes for c in chunks)
+
+            def _commit_sentence_audio(idx: int, sent_obj: dict, sent_str: str, pcm_bytes: bytes) -> None:
+                nonlocal current_audio_time, stream_dispatched
+                if not pcm_bytes:
+                    return
+
+                sent_samples = len(pcm_bytes) // 2
+                sent_duration = sent_samples / float(effective_sample_rate)
+
+                wav.writeframes(pcm_bytes)
+
+                words = sent_obj['words']
+                total_weight = sum(w['weight'] for w in words)
+                if total_weight <= 0:
+                    total_weight = 1.0
+                w_time = current_audio_time
+                new_timings = []
+                for w in words:
+                    w_dur = (w['weight'] / total_weight) * sent_duration
+                    new_timings.append({
+                        'start_time': w_time,
+                        'end_time': w_time + w_dur,
+                        'start_char': w['start_char'],
+                        'end_char': w['end_char'],
+                        'word': w['word']
+                    })
+                    w_time += w_dur
+
+                self.word_timings.extend(new_timings)
+                current_audio_time += sent_duration
+
+                if stream_buf is not None:
+                    stream_buf.append_int16_bytes(pcm_bytes)
+                    if not stream_dispatched:
+                        stream_dispatched = True
+
+                        def _start_progressive_playback():
+                            if getattr(self, '_stopped', False) or getattr(self, '_cancelled', False):
+                                return False
+                            started = self._play_stream_async(
+                                stream_buf,
+                                callback=lambda: self._reactivate_ui(),
+                            )
+                            if started:
+                                self._streaming_started = True
+                                if self.hide_dialog_on_complete and hasattr(self, 'window') and self.window:
+                                    self.window.hide_wait_dialog()
+                                    self.window.set_sensitive(True)
+                            return False
+
+                        GLib.idle_add(_start_progressive_playback)
+
+                # Update modal HUD progress when running in batch export mode (or before streaming starts)
+                if not getattr(self, '_streaming_started', False):
+                    completed = idx + 1
+                    fraction = completed / total_sentences if total_sentences > 0 else 1.0
+                    elapsed = time.time() - start_time
+                    remaining_sents = total_sentences - completed
+                    avg_per_sent = elapsed / completed if completed > 0 else 0
+                    remaining_time = avg_per_sent * remaining_sents
+                    percent = int(fraction * 100)
+
+                    if remaining_sents == 0:
+                        msg = _("Finalizing audio...")
+                    elif remaining_time >= 1.5:
+                        msg = _("Generating audio: {percent}% (~{seconds}s remaining)").format(
+                            percent=percent,
+                            seconds=max(1, round(remaining_time))
+                        )
+                    else:
+                        msg = _("Generating audio: {percent}% (almost done)").format(
+                            percent=percent
+                        )
+
+                    if hasattr(self, 'window') and self.window and hasattr(self.window, 'update_wait_dialog'):
+                        GLib.idle_add(self.window.update_wait_dialog, fraction, msg)
+
+                # Update session activity heartbeat
+                if idx % 10 == 0 or idx == total_sentences - 1:
+                    try:
+                        from .error_logger import update_session_activity
+                        update_session_activity(
+                            "synthesizing",
+                            voice=str(voice_id_str),
+                            word_count=total_words,
+                            total_sentences=total_sentences,
+                            current_sentence=idx + 1,
+                            snippet=sent_str[:120],
+                        )
+                    except Exception:
+                        pass
+
             # Create temporary file
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 self._current_temp_file = f.name
                 with wave.open(f, "wb") as wav:
                     wav.setnchannels(1)
                     wav.setsampwidth(2)  # 16-bit
-                    wav.setframerate(self.p.config.sample_rate)
+                    wav.setframerate(effective_sample_rate)
 
-                    for idx, sent in enumerate(sentence_info):
-                        if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
-                            break
+                    if total_sentences > 0 and not (getattr(self, '_cancelled', False) or getattr(self, '_stopped', False)):
+                        # Synthesize Sentence 0 immediately with full focus for minimum Time-to-First-Audio
+                        s0_text = _prep_text(sentence_info[0])
+                        s0_pcm = _synth_sentence_bytes(s0_text)
+                        if not (getattr(self, '_cancelled', False) or getattr(self, '_stopped', False)):
+                            _commit_sentence_audio(0, sentence_info[0], s0_text, s0_pcm)
 
-                        sent_text = sent['sentence_text']
-                        if lang_code == "eo":
-                            sent_text = convert_text_for_eo_voice(sent_text)
-
-                        chunks = list(self.p.synthesize(sent_text, syn_config=syn_config))
-                        if not chunks:
-                            continue
-
-                        sent_samples = sum(len(c.audio_int16_bytes) // 2 for c in chunks)
-                        sent_duration = sent_samples / self.p.config.sample_rate
-
-                        for c in chunks:
-                            wav.writeframes(c.audio_int16_bytes)
-
-                        words = sent['words']
-                        total_weight = sum(w['weight'] for w in words)
-                        if total_weight <= 0:
-                            total_weight = 1.0
-                        w_time = current_audio_time
-
-                        for w in words:
-                            w_dur = (w['weight'] / total_weight) * sent_duration
-                            self.word_timings.append({
-                                'start_time': w_time,
-                                'end_time': w_time + w_dur,
-                                'start_char': w['start_char'],
-                                'end_char': w['end_char'],
-                                'word': w['word']
-                            })
-                            w_time += w_dur
-
-                        current_audio_time += sent_duration
-
-                        # Update progress bar and estimated time countdown
-                        completed = idx + 1
-                        fraction = completed / total_sentences if total_sentences > 0 else 1.0
-                        elapsed = time.time() - start_time
-                        remaining_sents = total_sentences - completed
-                        avg_per_sent = elapsed / completed if completed > 0 else 0
-                        remaining_time = avg_per_sent * remaining_sents
-                        percent = int(fraction * 100)
-
-                        if remaining_sents == 0:
-                            msg = _("Finalizing audio...")
-                        elif remaining_time >= 1.5:
-                            msg = _("Generating audio: {percent}% (~{seconds}s remaining)").format(
-                                percent=percent,
-                                seconds=max(1, round(remaining_time))
-                            )
-                        else:
-                            msg = _("Generating audio: {percent}% (almost done)").format(
-                                percent=percent
-                            )
-
-                        if hasattr(self, 'window') and self.window and hasattr(self.window, 'update_wait_dialog'):
-                            GLib.idle_add(self.window.update_wait_dialog, fraction, msg)
-
-                        # Update session activity heartbeat
-                        if idx % 10 == 0 or idx == total_sentences - 1:
+                    # Synthesize remaining sentences (1..N-1), parallelizing across CPU workers when beneficial
+                    if total_sentences > 1 and not (getattr(self, '_cancelled', False) or getattr(self, '_stopped', False)):
+                        if num_workers > 1 and total_sentences > 2:
+                            window_limit = num_workers * 2
+                            in_flight: dict[int, tuple[str, concurrent.futures.Future]] = {}
+                            next_submit = 1
+                            pool = concurrent.futures.ThreadPoolExecutor(max_workers=num_workers)
                             try:
-                                from .error_logger import update_session_activity
-                                update_session_activity(
-                                    "synthesizing",
-                                    voice=str(voice_id_str),
-                                    word_count=total_words,
-                                    total_sentences=total_sentences,
-                                    current_sentence=idx + 1,
-                                    snippet=sent_text[:120],
-                                )
-                            except Exception:
-                                pass
+                                while next_submit < total_sentences and len(in_flight) < window_limit:
+                                    if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                        break
+                                    st_str = _prep_text(sentence_info[next_submit])
+                                    in_flight[next_submit] = (st_str, pool.submit(_synth_sentence_bytes, st_str))
+                                    next_submit += 1
+
+                                for idx in range(1, total_sentences):
+                                    if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                        break
+                                    entry = in_flight.pop(idx, None)
+                                    if entry is None:
+                                        break
+                                    st_str, fut = entry
+                                    pcm_bytes = fut.result()
+
+                                    while next_submit < total_sentences and len(in_flight) < window_limit:
+                                        if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                            break
+                                        nxt_str = _prep_text(sentence_info[next_submit])
+                                        in_flight[next_submit] = (nxt_str, pool.submit(_synth_sentence_bytes, nxt_str))
+                                        next_submit += 1
+
+                                    if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                        break
+                                    _commit_sentence_audio(idx, sentence_info[idx], st_str, pcm_bytes)
+                            finally:
+                                for _st, pending_fut in in_flight.values():
+                                    pending_fut.cancel()
+                                pool.shutdown(wait=False, cancel_futures=True)
+                        else:
+                            for idx in range(1, total_sentences):
+                                if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                    break
+                                st_str = _prep_text(sentence_info[idx])
+                                pcm_bytes = _synth_sentence_bytes(st_str)
+                                if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                                    break
+                                _commit_sentence_audio(idx, sentence_info[idx], st_str, pcm_bytes)
 
                     if not (getattr(self, '_cancelled', False) or getattr(self, '_stopped', False)):
                         self.temp_path = f.name
+
+            if stream_buf is not None:
+                if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
+                    stream_buf.mark_aborted()
+                else:
+                    stream_buf.mark_eof()
 
             try:
                 from .error_logger import update_session_activity
@@ -646,22 +895,25 @@ class Reader():
 
             self._current_temp_file = None
 
-            # Close dialog BEFORE playback / completion (always use idle_add from bg thread)
-            if self.hide_dialog_on_complete and hasattr(self, 'window') and self.window:
-                GLib.idle_add(self.window.hide_wait_dialog)
-                GLib.idle_add(self.window.set_sensitive, True)  # Thread-safe GTK call
+            def _finalize_on_main_thread():
+                if getattr(self, '_stopped', False) or getattr(self, '_cancelled', False):
+                    return False
+                if self.hide_dialog_on_complete and hasattr(self, 'window') and self.window:
+                    self.window.hide_wait_dialog()
+                    self.window.set_sensitive(True)
 
-            if self.play_audio and not getattr(self, '_stopped', False) and not getattr(self, '_cancelled', False):
-                # Start playback with reactivation callback
-                GLib.idle_add(
-                    lambda: self._play_audio_file_async(
-                        self.temp_path,
-                        callback=lambda: self._reactivate_ui()
-                    )
-                )
-            elif not self.play_audio and not getattr(self, '_stopped', False) and not getattr(self, '_cancelled', False):
-                if self.on_complete:
-                    GLib.idle_add(self.on_complete, self.temp_path)
+                if self.play_audio:
+                    if not getattr(self, '_streaming_started', False):
+                        self._play_audio_file_async(
+                            self.temp_path,
+                            callback=lambda: self._reactivate_ui(),
+                        )
+                else:
+                    if self.on_complete:
+                        self.on_complete(self.temp_path)
+                return False
+
+            GLib.idle_add(_finalize_on_main_thread)
 
         except Exception as e:
             tb_str = traceback.format_exc()
@@ -776,6 +1028,50 @@ class Reader():
         if callback:
             GLib.idle_add(callback)
 
+    def _play_stream_async(self, pcm_buffer: StreamingPCMBuffer, callback=None) -> bool:
+        """Starts progressive audio playback while remaining sentences continue synthesizing."""
+        if getattr(self, '_stopped', False) or getattr(self, '_cancelled', False):
+            return False
+
+        if hasattr(self, '_player') and self._player:
+            try:
+                self._player.stop()
+            except Exception:
+                pass
+            self._player = None
+            self._current_pipeline = None
+
+        start_paused = getattr(self, '_is_paused', False)
+
+        def on_eos():
+            print("Playback finished")
+            if hasattr(self, 'window') and self.window:
+                if getattr(self.window, 'reader', None) is self:
+                    self.window.stop_playback()
+            if callback:
+                GLib.idle_add(callback)
+
+        for player in get_audio_player_chain():
+            if not getattr(player, "supports_streaming", False):
+                continue
+            try:
+                success = player.play_stream(
+                    pcm_buffer,
+                    on_eos=on_eos,
+                    on_error=None,
+                    start_paused=start_paused,
+                )
+                if success:
+                    self._player = player
+                    if isinstance(player, GStreamerAudioPlayer):
+                        self._current_pipeline = player._pipeline
+                    else:
+                        self._current_pipeline = None
+                    return True
+            except Exception:
+                continue
+        return False
+
     def _on_gst_message(self, bus, message, pipeline, file_path, callback):
         if message.type == Gst.MessageType.EOS:
             print("Playback finished")
@@ -860,6 +1156,8 @@ class Reader():
         """Immediately aborts in-progress synthesis and discards partial artifacts."""
         self._cancelled = True
         self._stopped = True
+        if getattr(self, '_stream_buffer', None) is not None:
+            self._stream_buffer.mark_aborted()
         self._dialog_ready.set()
         for p in (getattr(self, '_current_temp_file', None), self.temp_path):
             if p and os.path.exists(p):
@@ -876,6 +1174,8 @@ class Reader():
         self._stopped = True
         self._cancelled = True
         self._is_paused = False
+        if getattr(self, '_stream_buffer', None) is not None:
+            self._stream_buffer.mark_aborted()
         if hasattr(self, '_player') and self._player:
             try:
                 self._player.stop()

@@ -18,5 +18,6 @@
   </gresource>
   <gresource prefix="/im/zackarious/ReadAloud/images">
     <file alias="wikipedia-logo.png">icons/wikipedia-logo.png</file>
+    <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.svg">icons/im.zackarious.ReadAloud.svg</file>
   </gresource>
 </gresources>

@@ -62,16 +62,23 @@ if sys.platform == "win32":
     if msystem_prefix:
         _register_dll_dir(Path(msystem_prefix) / "bin")
 
+    _shim_capi = Path(__file__).resolve().parent / "capi"
+    if _shim_capi.is_dir():
+        _register_dll_dir(_shim_capi)
+        _candidates.append(_shim_capi / "onnxruntime.dll")
+
     if getattr(sys, "frozen", False):
         exe_dir = Path(getattr(sys, "_MEIPASS", sys.executable)).resolve()
         app_dir = py_dir
         _register_dll_dir(exe_dir)
         _register_dll_dir(exe_dir / "_internal")
+        _register_dll_dir(exe_dir / "_internal" / "onnxruntime" / "capi")
         _register_dll_dir(app_dir)
         _candidates.extend([
+            exe_dir / "_internal" / "onnxruntime" / "capi" / "onnxruntime.dll",
+            app_dir / "_internal" / "onnxruntime" / "capi" / "onnxruntime.dll",
             exe_dir / "onnxruntime.dll",
             exe_dir / "_internal" / "onnxruntime.dll",
-            exe_dir / "_internal" / "onnxruntime" / "capi" / "onnxruntime.dll",
             app_dir / "onnxruntime.dll",
             app_dir / "_internal" / "onnxruntime.dll",
         ])
@@ -255,6 +262,51 @@ _GetTensorMutableData = ctypes.CFUNCTYPE(
 )(_funcs[51])
 _ReleaseValue = ctypes.CFUNCTYPE(None, ctypes.c_void_p)(_funcs[96])
 _ReleaseSession = ctypes.CFUNCTYPE(None, ctypes.c_void_p)(_funcs[95])
+_DisableMemPattern = ctypes.CFUNCTYPE(
+    ctypes.c_void_p, ctypes.c_void_p
+)(_funcs[22])
+_SetSessionGraphOptimizationLevel = ctypes.CFUNCTYPE(
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int
+)(_funcs[23])
+_SetIntraOpNumThreads = ctypes.CFUNCTYPE(
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int
+)(_funcs[24])
+_SetInterOpNumThreads = ctypes.CFUNCTYPE(
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int
+)(_funcs[25])
+_SetSessionExecutionMode = ctypes.CFUNCTYPE(
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int
+)(_funcs[26])
+
+# Optional DirectML / CUDA C-API symbols exported by GPU builds of onnxruntime
+_AppendDML = None
+if hasattr(_lib, "OrtSessionOptionsAppendExecutionProvider_DML"):
+    try:
+        _AppendDML = _lib.OrtSessionOptionsAppendExecutionProvider_DML
+        _AppendDML.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        _AppendDML.restype = ctypes.c_void_p
+    except Exception:
+        _AppendDML = None
+
+_AppendCUDA = None
+if hasattr(_lib, "OrtSessionOptionsAppendExecutionProvider_CUDA"):
+    try:
+        _AppendCUDA = _lib.OrtSessionOptionsAppendExecutionProvider_CUDA
+        _AppendCUDA.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        _AppendCUDA.restype = ctypes.c_void_p
+    except Exception:
+        _AppendCUDA = None
+
+
+def get_available_providers() -> list[str]:
+    providers: list[str] = []
+    if _AppendCUDA is not None:
+        providers.append("CUDAExecutionProvider")
+    if _AppendDML is not None:
+        providers.append("DmlExecutionProvider")
+    providers.append("CPUExecutionProvider")
+    return providers
+
 
 # Process-wide environment and CPU memory configuration
 _g_env = ctypes.c_void_p()
@@ -264,16 +316,23 @@ _CreateCpuMemoryInfo(0, 0, ctypes.byref(_g_mem))
 
 
 class SessionOptions:
-    execution_mode: int = 0
-    graph_optimization_level: int = 99
+    def __init__(self) -> None:
+        self.execution_mode: int = 0
+        self.graph_optimization_level: int = 99
+        self.intra_op_num_threads: int = 0
+        self.inter_op_num_threads: int = 0
 
 
 class GraphOptimizationLevel:
+    ORT_DISABLE_ALL: int = 0
+    ORT_ENABLE_BASIC: int = 1
+    ORT_ENABLE_EXTENDED: int = 2
     ORT_ENABLE_ALL: int = 99
 
 
 class ExecutionMode:
     ORT_SEQUENTIAL: int = 0
+    ORT_PARALLEL: int = 1
 
 
 class _NodeArg:
@@ -289,7 +348,7 @@ class InferenceSession:
         self,
         path_or_bytes: str | Path | bytes | bytearray,
         sess_options: Any = None,
-        providers: list[str] | None = None,
+        providers: list[Any] | None = None,
     ):
         if isinstance(path_or_bytes, (str, Path)):
             self._raw = Path(path_or_bytes).read_bytes()
@@ -298,6 +357,36 @@ class InferenceSession:
 
         opts = ctypes.c_void_p()
         _CreateSessionOptions(ctypes.byref(opts))
+
+        if sess_options is not None:
+            opt_level = getattr(sess_options, "graph_optimization_level", 99)
+            _SetSessionGraphOptimizationLevel(opts, int(opt_level))
+            intra = getattr(sess_options, "intra_op_num_threads", 0)
+            if intra and int(intra) > 0:
+                _SetIntraOpNumThreads(opts, int(intra))
+            inter = getattr(sess_options, "inter_op_num_threads", 0)
+            if inter and int(inter) > 0:
+                _SetInterOpNumThreads(opts, int(inter))
+
+        self._active_providers: list[str] = []
+        requested_names = [
+            (p[0] if isinstance(p, tuple) else str(p))
+            for p in (providers or ["CPUExecutionProvider"])
+        ]
+        for prov_name in requested_names:
+            if prov_name == "DmlExecutionProvider" and _AppendDML is not None:
+                # DirectML requires sequential execution & mem_pattern disabled
+                _DisableMemPattern(opts)
+                _SetSessionExecutionMode(opts, 0)
+                st_ep = _AppendDML(opts, 0)
+                if not st_ep:
+                    self._active_providers.append("DmlExecutionProvider")
+            elif prov_name == "CUDAExecutionProvider" and _AppendCUDA is not None:
+                st_ep = _AppendCUDA(opts, 0)
+                if not st_ep:
+                    self._active_providers.append("CUDAExecutionProvider")
+
+        self._active_providers.append("CPUExecutionProvider")
 
         self._session = ctypes.c_void_p()
         st = _CreateSessionFromArray(
@@ -326,6 +415,9 @@ class InferenceSession:
             _SessionGetOutputName(self._session, i, alloc, ctypes.byref(name_p))
             if name_p.value:
                 self._outputs.append(_NodeArg(name_p.value.decode("utf-8")))
+
+    def get_providers(self) -> list[str]:
+        return list(self._active_providers)
 
     def get_inputs(self) -> list[_NodeArg]:
         return self._inputs
