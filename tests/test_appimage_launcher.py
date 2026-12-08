@@ -63,7 +63,7 @@ class TestAppImageLauncher(unittest.TestCase):
         appimage_dir.mkdir()
         data_dir.mkdir()
 
-        slice_name = "ReadAloud-1.9-linux-x86_64.AppImage.001"
+        slice_name = "ReadAloud-1.9.1-linux-x86_64.AppImage.001"
 
         # Initially missing
         found = appimage_launcher.find_slice(slice_name, appimage_dir, data_dir)
@@ -115,7 +115,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_success_with_broken_pipe_zenity(self):
         """Ensure BrokenPipeError on zenity stdin close or write does not crash download."""
-        dest_file = self.temp_path / "ReadAloud-1.9-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.9.1-linux-x86_64.AppImage.001"
         payload = b"DOWNLOADED_SLICE_DATA_1234567890"
 
         # Mock urllib response
@@ -151,7 +151,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_cancelled_by_user(self):
         """Ensure user cancelling zenity stops download cleanly and removes temp file."""
-        dest_file = self.temp_path / "ReadAloud-1.9-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.9.1-linux-x86_64.AppImage.001"
 
         mock_response = MagicMock()
         mock_response.headers = {"content-length": "1000000"}
@@ -259,6 +259,26 @@ class TestAppImageLauncher(unittest.TestCase):
             code = sitecustomize.read_text(encoding="utf-8")
             self.assertIn("Gio.Resource.load", code)
             self.assertIn("user_site", code)
+            self.assertIn("_is_self_contained", code)
+
+    def test_self_contained_appimage_skips_host_site_injection(self):
+        """Ensure sitecustomize.py does not inject host Python paths when sys.prefix is inside APPDIR."""
+        with patch.object(appimage_launcher, "get_data_dir", return_value=self.temp_path / "data"):
+            hooks_dir = appimage_launcher.get_runtime_hooks_dir()
+            code = (hooks_dir / "sitecustomize.py").read_text(encoding="utf-8")
+
+            fake_appdir = "/tmp/.mount_ReadAloudTest"
+            fake_sys_path = [
+                f"{fake_appdir}/usr/lib/python3.12/site-packages",
+                "/usr/lib64/python3.15/site-packages",
+            ]
+            ns = {}
+            with patch.dict(os.environ, {"APPDIR": fake_appdir}), \
+                 patch.object(sys, "prefix", f"{fake_appdir}/usr"), \
+                 patch.object(sys, "version_info", (3, 15, 2)), \
+                 patch.object(sys, "path", list(fake_sys_path)):
+                exec(compile(code, str(hooks_dir / "sitecustomize.py"), "exec"), ns)
+                self.assertEqual(sys.path[0], f"{fake_appdir}/usr/lib/python3.12/site-packages")
 
     def test_ensure_host_runtime_compatibility_already_satisfied(self):
         with patch.object(sys, "version_info", (3, 13, 0)), \

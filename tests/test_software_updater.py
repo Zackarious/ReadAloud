@@ -66,15 +66,15 @@ class TestSoftwareUpdater(unittest.TestCase):
         Adw.init()
 
     def test_version_parsing_and_comparison(self):
-        self.assertEqual(parse_version_tuple("v1.9"), (1, 9, 0))
-        self.assertEqual(parse_version_tuple("Version 1.9 - (3 December 2026)"), (1, 9, 0))
-        self.assertEqual(clean_version_string("v1.9"), "1.9")
+        self.assertEqual(parse_version_tuple("v1.9.1"), (1, 9, 1))
+        self.assertEqual(parse_version_tuple("Version 1.9.1 - (8 December 2026)"), (1, 9, 1))
+        self.assertEqual(clean_version_string("v1.9.1"), "1.9.1")
 
-        self.assertTrue(is_newer_version("1.9", "1.8.21"))
         self.assertTrue(is_newer_version("1.9.1", "1.9"))
-        self.assertTrue(is_newer_version("v2.0.0", "1.9"))
-        self.assertFalse(is_newer_version("1.9", "1.9"))
-        self.assertFalse(is_newer_version("1.8.21", "1.9"))
+        self.assertTrue(is_newer_version("1.9.2", "1.9.1"))
+        self.assertTrue(is_newer_version("v2.0.0", "1.9.1"))
+        self.assertFalse(is_newer_version("1.9.1", "1.9.1"))
+        self.assertFalse(is_newer_version("1.9", "1.9.1"))
 
     def test_format_byte_size(self):
         self.assertEqual(format_byte_size(0), "")
@@ -208,7 +208,7 @@ class TestSoftwareUpdater(unittest.TestCase):
             ],
         }
         rel = fetch_latest_github_release(
-            current_version="1.9",
+            current_version="1.9.1",
             opener=lambda _req, timeout=10.0: _FakeHttpResponse(json.dumps(payload).encode("utf-8")),
         )
         self.assertEqual(rel.version, "1.8.22")
@@ -225,12 +225,12 @@ class TestSoftwareUpdater(unittest.TestCase):
                 raise urllib.error.HTTPError(req.full_url, 403, "Rate limit exceeded", {}, None)
             return _FakeHttpResponse(
                 b"<html></html>",
-                url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.1",
+                url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.2",
             )
 
-        rel_fb = fetch_latest_github_release(current_version="1.9", opener=rate_limited_opener)
-        self.assertEqual(rel_fb.version, "1.9.1")
-        self.assertEqual(rel_fb.tag_name, "v1.9.1")
+        rel_fb = fetch_latest_github_release(current_version="1.9.1", opener=rate_limited_opener)
+        self.assertEqual(rel_fb.version, "1.9.2")
+        self.assertEqual(rel_fb.tag_name, "v1.9.2")
 
     def test_download_release_asset_sets_executable_on_appimage(self):
         asset = ReleaseAsset(
@@ -266,14 +266,14 @@ class TestSoftwareUpdater(unittest.TestCase):
         self.assertIn("app.check-updates", actions)
 
         # Verify dialog renders both up-to-date and update-available states cleanly
-        dlg = SoftwareUpdateDialog(current_version="1.9")
+        dlg = SoftwareUpdateDialog(current_version="1.9.1")
         try:
             rel_same = ReleaseInfo(
-                version="1.9",
-                tag_name="v1.9",
-                title="ReadAloud v1.9",
-                published_at="2026-12-03",
-                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9",
+                version="1.9.1",
+                tag_name="v1.9.1",
+                title="ReadAloud v1.9.1",
+                published_at="2026-12-08",
+                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.1",
                 body="Current release notes",
                 assets=[],
             )
@@ -281,11 +281,11 @@ class TestSoftwareUpdater(unittest.TestCase):
             self.assertIsNotNone(dlg.body_box.get_first_child())
 
             rel_newer = ReleaseInfo(
-                version="1.9.1",
-                tag_name="v1.9.1",
-                title="ReadAloud v1.9.1",
+                version="1.9.2",
+                tag_name="v1.9.2",
+                title="ReadAloud v1.9.2",
                 published_at="2026-12-10",
-                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.1",
+                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.2",
                 body="New release notes",
                 assets=[],
             )

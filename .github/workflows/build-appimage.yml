@@ -35,10 +35,16 @@ jobs:
             libglib2.0-dev \
             gettext \
             python3-gi \
+            python3-gi-cairo \
+            python3-cairo \
+            python3-gst-1.0 \
             gir1.2-gtk-4.0 \
             gir1.2-adw-1 \
             libportaudio2 \
             libespeak-ng-dev \
+            libmp3lame0 \
+            libbz2-1.0 \
+            libcrypt1 \
             lame \
             p7zip-full \
             desktop-file-utils \

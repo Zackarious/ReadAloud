@@ -18,7 +18,10 @@ try:
     import gi
     gi.require_version('Gst', '1.0')
     from gi.repository import Gst, GLib
-    Gst.init(None)
+    try:
+        Gst.init([])
+    except TypeError:
+        Gst.init(None)
     HAS_GST = True
 except Exception:
     HAS_GST = False

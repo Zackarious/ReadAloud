@@ -18,7 +18,7 @@ import urllib.error
 import subprocess
 from pathlib import Path
 
-VERSION = "1.9"
+VERSION = "1.9.1"
 REPO_URL = "https://github.com/Zackarious/ReadAloud"
 RELEASE_TAG = f"v{VERSION}"
 DOWNLOAD_BASE_URL = f"{REPO_URL}/releases/download/{RELEASE_TAG}"
@@ -946,7 +946,11 @@ except Exception:
     pass
 
 # 2. Prioritize host system site-packages and dist-packages over bundled C-extensions
-if sys.version_info[:2] != (3, 12):
+# (Only applies to legacy non-self-contained AppImages running under host Python;
+# self-contained AppImages set PYTHONHOME inside $APPDIR and run their own bundled Python 3.12)
+_appdir = os.environ.get("APPDIR", "")
+_is_self_contained = bool(_appdir and sys.prefix.startswith(_appdir))
+if not _is_self_contained and sys.version_info[:2] != (3, 12):
     host_dirs = []
     try:
         user_site = site.getusersitepackages()

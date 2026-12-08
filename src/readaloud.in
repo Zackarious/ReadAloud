@@ -46,14 +46,14 @@ if not os.path.exists(os.path.join(pkgdatadir, 'readaloud.gresource')) and os.pa
 
 sys.path.insert(1, pkgdatadir)
 
-# Support self-contained Debian package venv
-for venv_root in ['/usr/lib/readaloud/venv', '/usr/local/lib/readaloud/venv']:
-    lib_dir = os.path.join(venv_root, 'lib')
-    if os.path.isdir(lib_dir):
-        for py_ver in os.listdir(lib_dir):
-            sp = os.path.join(lib_dir, py_ver, 'site-packages')
-            if os.path.isdir(sp) and sp not in sys.path:
-                sys.path.insert(0, sp)
+# Support self-contained Debian package venv (only when not running inside an isolated AppImage
+# and only for site-packages matching the active Python major.minor ABI)
+if not appdir:
+    _active_py_tag = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    for venv_root in ['/usr/lib/readaloud/venv', '/usr/local/lib/readaloud/venv']:
+        sp = os.path.join(venv_root, 'lib', _active_py_tag, 'site-packages')
+        if os.path.isdir(sp) and sp not in sys.path:
+            sys.path.insert(0, sp)
 
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 locale.bindtextdomain('readaloud', localedir)

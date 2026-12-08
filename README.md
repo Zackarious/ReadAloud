@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe"><img src="data/badges/download-windows.svg" alt="Download for Windows (.exe)" height="56"/></a>
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage"><img src="data/badges/download-appimage.svg" alt="Download for Linux (.AppImage)" height="56"/></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-Windows-Setup-x64.exe"><img src="data/badges/download-windows.svg" alt="Download for Windows (.exe)" height="56"/></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-linux-x86_64.AppImage"><img src="data/badges/download-appimage.svg" alt="Download for Linux (.AppImage)" height="56"/></a>
   <img src="data/badges/download-flathub.png" alt="Download on Flathub (Coming Soon)" height="56"/>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9-blue.svg" alt="Version 1.9"/>
+  <img src="https://img.shields.io/badge/version-1.9.1-blue.svg" alt="Version 1.9.1"/>
   <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="GPL-3.0 License"/>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6.svg" alt="Platform: Windows & Linux"/>
   <img src="https://img.shields.io/badge/Desktop-GNOME%20%7C%20KDE%20Plasma%20%7C%20Windows-green.svg" alt="Desktop: GNOME, KDE Plasma & Windows"/>
@@ -33,7 +33,7 @@ Unlike conventional cloud-based voice assistants and commercial speech tools, Re
 ReadAloud is proud to be free and open-source software, licensed under the GNU General Public License v3.0. There are no subscriptions, no recurring fees, no locked paywalls, and no artificial daily usage limits. Transparent by design, the entire source code is openly audited and maintained by the community on GitHub at [https://github.com/Zackarious/ReadAloud](https://github.com/Zackarious/ReadAloud). Whether you are proofreading drafts, studying long articles, creating audio notes, or enhancing accessibility on Windows or Linux, ReadAloud offers an ethical, dependable, and always-accessible speech companion that forever puts your personal privacy and freedom first.
 
 <p align="center">
-  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe"><strong>📥 Download ReadAloud for Windows (ReadAloud-1.9-Windows-Setup-x64.exe)</strong></a>
+  <a href="https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-Windows-Setup-x64.exe"><strong>📥 Download ReadAloud for Windows (ReadAloud-1.9.1-Windows-Setup-x64.exe)</strong></a>
 </p>
 
 ---
@@ -186,6 +186,22 @@ Combined with clear, high-contrast word highlighting, staying focused on dense o
 - 🔄 **OS-Aware Software Update Checker**: Built-in `Check for Updates…` dialog in the primary menu and About window that detects your OS, CPU architecture, and package format (Windows Setup vs. Portable, Windows ARM64, Linux AppImage, Debian `.deb`, Flatpak, or macOS Universal) with copyable CLI commands, formatted release notes, and in-app downloads.
 - 📜 **In-App Change Logs & Crash Diagnostics**: Browse structured version history and inspect local error logs directly within the application.
 
+### 🆕 What's New in Version 1.9.1 (8 December 2026)
+
+Version **1.9.1** hardens universal Linux AppImage portability across rolling and modern distributions (including Ultramarine Linux and Fedora running Python 3.15, Debian 13, and Arch Linux) and refines GitHub documentation layout:
+
+- **Removed (and Why)**:
+  - *Host-Symlinked AppImage Virtual Environment (`python3 -m venv`)*: Removed the symlinked `usr/lib/readaloud/venv/bin/python3 -> /usr/bin/python3` virtual environment setup and host-Python `PYTHONPATH` fallback in `build_linux/build_appimage.sh`, because invoking host Python 3.13–3.15 against bundled CPython 3.12 C-extensions caused `ModuleNotFoundError: No module named 'numpy._core._multiarray_umath'` when `python3-numpy` or `pip` was absent on the host.
+  - *Unguarded `.deb` Virtualenv `sys.path` Scan & Wildcard `pip*` Cleanup Glob*: Removed unconditional `/usr/lib/readaloud/venv` scanning across mismatched Python versions in `src/readaloud.in` and replaced the broad `pip*` cleanup glob in `build_linux/build_appimage.sh` so `piper` is never inadvertently stripped.
+  - *Oversized `700px` Walkthrough Screenshots*: Replaced full-width `width="700"` screenshot tags in `README.md` because oversized images consumed excessive vertical space.
+- **Added (and Why)**:
+  - *Self-Contained CPython 3.12 Runtime & PyGObject Bundle in AppImage*: Bundled the standalone `python3.12` binary, `libpython3.12`, standard library (`lib-dynload`), PyGObject (`gi`), PyCairo (`cairo`), and complete wheel set (`piper-tts`, `onnxruntime`, `numpy`, `sounddevice`, `pypdf`, `beautifulsoup4`, `requests`, `Pillow`, `pathvalidate`) inside `AppDir` with `PYTHONHOME` and `PYTHONNOUSERSITE=1` isolation so the AppImage runs identically regardless of host Python version.
+  - *Cross-Distro Fallback SONAMEs (`usr/lib/fallback`), `lib64` GI Typelibs & SSL Cert Auto-Discovery*: Bundled `libssl.so.3`, `libcrypto.so.3`, `libbz2.so.1.0`, `libcrypt.so.1`, `libmp3lame.so.0`, and `libportaudio.so.2` at the end of `LD_LIBRARY_PATH` alongside `/usr/lib64/girepository-1.0` typelib and `SSL_CERT_FILE` discovery so OpenSSL 4 / `lib64` distros (Ultramarine/Fedora) work out-of-the-box without overriding host GTK4/Wayland/Mesa drivers.
+  - *Self-Contained Runtime Guard in `appimage_launcher.py`*: Added `_is_self_contained` detection in `sitecustomize.py` so legacy host-package hooks never inject host Python 3.13–3.15 paths into self-contained AppImages.
+- **Updated & Visual Changes (and Why)**:
+  - *GStreamer 1.26+ `Gst.init([])` Audio Pipeline Fix*: Replaced `Gst.init(None)` with `Gst.init([])` in `src/audio_backend.py` and `src/reader.py` because newer GStreamer 1.26+ GI typelibs on Fedora/Ultramarine reject `None` without `gi.overrides.Gst`, ensuring PipeWire/PulseAudio playback initializes reliably inside AppImages.
+  - *20% Compact Walkthrough Screenshots & `.DirIcon` Enforcement*: Scaled all 9 walkthrough screenshots in `README.md` down by 20% (`width="700"` → `width="560"`) for balanced readability, normalized `chmod -R a+rX` permissions across `AppDir`, and enforced top-level `256×256` `.DirIcon` integration.
+
 ### 🆕 What's New in Version 1.9 — Major New Release (3 December 2026)
 
 Version **1.9** is a major new release focused on near-instant playback responsiveness, multi-core and GPU hardware acceleration, seamless software updates, and cleaner text preprocessing:
@@ -283,15 +299,15 @@ Official releases are published on the **[GitHub Releases Page](https://github.c
 ### 🪟 Microsoft Windows (10 / 11 / Server)
 
 - 💽 **Windows Setup Installer (x64)**: Download all 3 setup files into the same folder, then double-click the `.exe` to run the setup wizard:
-  - [`ReadAloud-1.9-Windows-Setup-x64.exe`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64.exe) (Setup Launcher, 2.5 MB)
-  - [`ReadAloud-1.9-Windows-Setup-x64-1.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64-1.bin) (Part 1 Data Slice, 1.8 GB)
-  - [`ReadAloud-1.9-Windows-Setup-x64-2.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-Windows-Setup-x64-2.bin) (Part 2 Data Slice, 703 MB)
+  - [`ReadAloud-1.9.1-Windows-Setup-x64.exe`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-Windows-Setup-x64.exe) (Setup Launcher, 2.5 MB)
+  - [`ReadAloud-1.9.1-Windows-Setup-x64-1.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-Windows-Setup-x64-1.bin) (Part 1 Data Slice, 1.8 GB)
+  - [`ReadAloud-1.9.1-Windows-Setup-x64-2.bin`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-Windows-Setup-x64-2.bin) (Part 2 Data Slice, 706 MB)
   - Full Inno Setup installer with desktop and Start Menu integration.
-  - **Smart Component Detection & Auto-Download**: If either `ReadAloud-1.9-Windows-Setup-x64-1.bin` or `ReadAloud-1.9-Windows-Setup-x64-2.bin` is missing, Setup automatically detects the missing file(s) before file extraction begins, prompts for confirmation, and automatically downloads them directly from GitHub into your setup folder.
+  - **Smart Component Detection & Auto-Download**: If either `ReadAloud-1.9.1-Windows-Setup-x64-1.bin` or `ReadAloud-1.9.1-Windows-Setup-x64-2.bin` is missing, Setup automatically detects the missing file(s) before file extraction begins, prompts for confirmation, and automatically downloads them directly from GitHub into your setup folder.
   - Pre-bundles all 35 neural voices, DirectX 12 DirectML GPU-capable ONNX Runtime, GTK4/Libadwaita runtimes, and MSVC 2022 libraries.
-  - Supports silent enterprise installation: `ReadAloud-1.9-Windows-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`
-- 💼 **Windows Portable Edition (x64)**: Download [`ReadAloud-1.9-Windows-Portable-x64.7z.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9-Windows-Portable-x64.7z.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip or WinRAR.
-- ⚡ **Windows Portable Edition (ARM64)**: Download [`ReadAloud-1.9-windows-arm64-portable.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9-windows-arm64-portable.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip, WinRAR, or Windows Explorer.
+  - Supports silent enterprise installation: `ReadAloud-1.9.1-Windows-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`
+- 💼 **Windows Portable Edition (x64)**: Download [`ReadAloud-1.9.1-Windows-Portable-x64.7z.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9.1-Windows-Portable-x64.7z.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip or WinRAR.
+- ⚡ **Windows Portable Edition (ARM64)**: Download [`ReadAloud-1.9.1-windows-arm64-portable.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest) and [`ReadAloud-1.9.1-windows-arm64-portable.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest) into the same folder, then extract with 7-Zip, WinRAR, or Windows Explorer.
   - Native ARM64 build for Microsoft Surface Pro, Snapdragon X Elite, and Windows on ARM devices.
 
 ---
@@ -305,7 +321,7 @@ Download the official `.deb` package from the **[Releases Page](https://github.c
 ```bash
 # Install via APT (automatically resolves system dependencies)
 sudo apt update
-sudo apt install ./readaloud_1.9_amd64.deb
+sudo apt install ./readaloud_1.9.1_amd64.deb
 
 # Launch ReadAloud
 readaloud
@@ -313,19 +329,20 @@ readaloud
 
 #### Standalone Linux AppImage (`.AppImage`)
 Download the standalone AppImage launcher directly:
-- [`ReadAloud-1.9-linux-x86_64.AppImage`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage) (Standalone Launcher, ~1 MB)
+- [`ReadAloud-1.9.1-linux-x86_64.AppImage`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-linux-x86_64.AppImage) (Standalone Launcher, ~1 MB)
 
 Launch directly:
 ```bash
 # Make executable and launch
-chmod +x ReadAloud-1.9-linux-x86_64.AppImage
-./ReadAloud-1.9-linux-x86_64.AppImage
+chmod +x ReadAloud-1.9.1-linux-x86_64.AppImage
+./ReadAloud-1.9.1-linux-x86_64.AppImage
 ```
 
-- **Native Libadwaita Setup & Auto-Download**: If either data slice (`ReadAloud-1.9-linux-x86_64.AppImage.001` or `ReadAloud-1.9-linux-x86_64.AppImage.002`) is missing, ReadAloud automatically detects missing components on launch and displays a unified native Libadwaita setup window featuring real-time download speed (MB/s), time-remaining estimates (ETA), interactive Pause / Resume controls with HTTP Range resumption, and automatic assembly into a high-performance offline runtime.
+- **Self-Contained Cross-Distro Python 3.12 Runtime**: The assembled AppImage bundles its own isolated CPython 3.12 interpreter, standard library, PyGObject/Cairo bindings, `lib64` GObject Introspection typelib discovery, and fallback SONAME libraries (`libssl.so.3`, `libbz2.so.1.0`, `libcrypt.so.1`), running out-of-the-box on Ubuntu, Debian, Fedora, Ultramarine Linux (Python 3.15), Arch Linux, openSUSE, and Linux Mint with zero dependency on host Python versions or `pip`.
+- **Native Libadwaita Setup & Auto-Download**: If either data slice (`ReadAloud-1.9.1-linux-x86_64.AppImage.001` or `ReadAloud-1.9.1-linux-x86_64.AppImage.002`) is missing, ReadAloud automatically detects missing components on launch and displays a unified native Libadwaita setup window featuring real-time download speed (MB/s), time-remaining estimates (ETA), interactive Pause / Resume controls with HTTP Range resumption, and automatic assembly into a high-performance offline runtime.
 - **Manual Download (Alternative)**: Download both data slices into the same folder alongside the AppImage before running:
-  - [`ReadAloud-1.9-linux-x86_64.AppImage.001`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage.001) (Part 1 Data Slice, 1.8 GB)
-  - [`ReadAloud-1.9-linux-x86_64.AppImage.002`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9/ReadAloud-1.9-linux-x86_64.AppImage.002) (Part 2 Data Slice, 535 MB)
+  - [`ReadAloud-1.9.1-linux-x86_64.AppImage.001`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-linux-x86_64.AppImage.001) (Part 1 Data Slice, 1.8 GB)
+  - [`ReadAloud-1.9.1-linux-x86_64.AppImage.002`](https://github.com/Zackarious/ReadAloud/releases/download/v1.9.1/ReadAloud-1.9.1-linux-x86_64.AppImage.002) (Part 2 Data Slice, 560 MB)
 
 ---
 
@@ -333,15 +350,15 @@ chmod +x ReadAloud-1.9-linux-x86_64.AppImage
 
 #### Standalone macOS Universal Application (`.zip`)
 Download the multi-volume macOS Universal split files from the **[Releases Page](https://github.com/Zackarious/ReadAloud/releases/latest)**:
-- [`ReadAloud-1.9-macos-universal.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest)
-- [`ReadAloud-1.9-macos-universal.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest)
+- [`ReadAloud-1.9.1-macos-universal.zip.001`](https://github.com/Zackarious/ReadAloud/releases/latest)
+- [`ReadAloud-1.9.1-macos-universal.zip.002`](https://github.com/Zackarious/ReadAloud/releases/latest)
 
 Extract and run:
 ```bash
 # Extract multi-volume zip using 7-Zip, The Unarchiver, or Terminal:
-7z x ReadAloud-1.9-macos-universal.zip.001
+7z x ReadAloud-1.9.1-macos-universal.zip.001
 # Or in Terminal:
-cat ReadAloud-1.9-macos-universal.zip.* > ReadAloud.zip && unzip ReadAloud.zip
+cat ReadAloud-1.9.1-macos-universal.zip.* > ReadAloud.zip && unzip ReadAloud.zip
 
 # Move ReadAloud.app to Applications
 mv ReadAloud.app /Applications/
@@ -412,17 +429,17 @@ Automated testing in ReadAloud serves as the bedrock of application stability, s
 
 ### Test Execution & Results Summary
 
-Automated testing was conducted on **3 December 2026** alongside the major release of version **v1.9**. A total of **366 tests** were executed across the entire test suite covering 32 test modules. **366 tests passed and 0 tests failed** (0 errors), achieving a **100% pass rate**.
+Automated testing was conducted on **8 December 2026** alongside the release of version **v1.9.1**. A total of **367 tests** were executed across the entire test suite covering 32 test modules. **367 tests passed and 0 tests failed** (0 errors), achieving a **100% pass rate**.
 
 | Metric | Result |
 | :--- | :--- |
-| **Date Conducted** | 3 December 2026 |
-| **Target Version** | ReadAloud v1.9 |
-| **Total Tests Conducted** | **366** |
-| **Tests Passed** | **366 (100%)** |
+| **Date Conducted** | 8 December 2026 |
+| **Target Version** | ReadAloud v1.9.1 |
+| **Total Tests Conducted** | **367** |
+| **Tests Passed** | **367 (100%)** |
 | **Tests Failed** | **0 (0%)** |
 | **Errors** | **0** |
-| **Execution Duration** | ~6.4 seconds |
+| **Execution Duration** | ~5.5 seconds |
 | **Test Runner** | Python `unittest` (`python3 -m unittest discover -s tests`) |
 
 ### Test Suite Module Breakdown
@@ -431,7 +448,7 @@ Automated testing was conducted on **3 December 2026** alongside the major relea
 | :--- | :--- | :---: | :---: | :---: |
 | `tests/test_about_window.py` | About dialog metadata, version parity, Change Logs, and GPLv3 attribution | 7 | 7 | 0 |
 | `tests/test_acceleration.py` | GPU execution provider detection, CPU topology tuning, and warmup fallback | 7 | 7 | 0 |
-| `tests/test_appimage_launcher.py` | Standalone AppImage launcher slice detection, Range resumption, and compatibility hooks | 15 | 15 | 0 |
+| `tests/test_appimage_launcher.py` | Standalone AppImage launcher slice detection, Range resumption, and self-contained runtime hooks | 16 | 16 | 0 |
 | `tests/test_audio_playback_fallback.py` | Audio pipeline fallbacks across GStreamer and SoundDevice drivers | 8 | 8 | 0 |
 | `tests/test_auto_remove_tags_and_font_popup.py` | Tag/symbol stripping (`()`, `[]`, `\|`, `#`, `*`, `-`, `>`, `<`), live suppression, and zoom capsule | 19 | 19 | 0 |
 | `tests/test_bubble.py` | Word tracking bubble geometry, layout coordinates, and highlight tags | 37 | 37 | 0 |
@@ -461,7 +478,7 @@ Automated testing was conducted on **3 December 2026** alongside the major relea
 | `tests/test_voice_session_cache.py` | Bounded LRU ONNX session caching, provider fallback, and per-reader config isolation | 2 | 2 | 0 |
 | `tests/test_wikipedia_importer.py` | REST API autocomplete, Top 25 table scraping, and thumbnail caching | 25 | 25 | 0 |
 | `tests/test_word_wrap.py` | TextView margin calculations, word wrapping, and window resize adaptability | 10 | 10 | 0 |
-| **Total Test Suite** | **Comprehensive Full System & Regression Validation** | **366** | **366** | **0** |
+| **Total Test Suite** | **Comprehensive Full System & Regression Validation** | **367** | **367** | **0** |
 
 ---
 
@@ -494,7 +511,7 @@ ReadAloud/
 │   ├── error_logger.py                 # Crash session tracking & structured error diagnostics
 │   ├── demos.py                        # Preset voice demos & configuration
 │   └── window.ui                       # GTK 4 UI blueprint/template
-├── tests/                              # 32 automated regression test modules (366 tests)
+├── tests/                              # 32 automated regression test modules (367 tests)
 ├── im.zackarious.ReadAloud.yaml        # Flatpak manifest definition
 ├── meson.build                         # Top-level Meson build definition
 └── README.md                           # Documentation

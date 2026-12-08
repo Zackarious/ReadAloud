@@ -30,7 +30,7 @@ GITHUB_REPO = "Zackarious/ReadAloud"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 GITHUB_LATEST_HTML_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 GITHUB_LATEST_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-DEFAULT_CURRENT_VERSION = "1.9"
+DEFAULT_CURRENT_VERSION = "1.9.1"
 
 
 @dataclass

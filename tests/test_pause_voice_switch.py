@@ -257,7 +257,10 @@ class TestPauseVoiceSwitch(unittest.TestCase):
         import gi
         gi.require_version('Gst', '1.0')
         from gi.repository import Gst
-        Gst.init(None)
+        try:
+            Gst.init([])
+        except TypeError:
+            Gst.init(None)
 
         from src.reader import Reader
         r = Reader.__new__(Reader)

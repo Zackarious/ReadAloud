@@ -473,7 +473,10 @@ class Reader():
         self.active_provider = "CPUExecutionProvider"
         if HAS_GST:
             try:
-                Gst.init(None)
+                try:
+                    Gst.init([])
+                except TypeError:
+                    Gst.init(None)
                 self._init_gstreamer()
             except Exception:
                 pass
