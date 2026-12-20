@@ -50,6 +50,39 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.3 - (20 December 2026)</em></p>
+<p>Version 1.9.3 fixes the Import from Wikipedia dialog width overflow that triggered AdwFloatingSheet exceeds AdwBreakpointBin width warnings on GTK 4 / Libadwaita desktops when opening the dialog or loading long trending article titles, redesigns the empty-tab Drag &amp; Drop welcome card with a cleaner layout and individual file-type pill badges, and simplifies the close-window audio prompt into a friendlier two-step "Save Audio Before Closing?" flow.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Unbounded Dialog Width Propagation in Wikipedia Importer (src/window.py):</em> Removed default horizontal natural-width propagation on sugg_scrolled and trending_scrolled and removed oversized 920px dialog / 390px left column / 450px right column width requests. <em>Reason:</em> Long trending article titles and subtitles expanded the dialog's floating sheet to 1170 px–1597 px inside a 960 px window, triggering repeated AdwFloatingSheet width warnings in Libadwaita.</li>
+  <li><em>Cluttered Dropzone Bullets &amp; Bracket-Stripping Copy (src/window.ui):</em> Removed the three-bullet list, repeated file-extension text, and the "Strip brackets, pipes, hashes, stars, -, &gt;, or &lt; on import" line from the empty-tab drop_placeholder card. <em>Reason:</em> Created unnecessary visual clutter on empty tabs and explained low-level cleanup details that are already handled cleanly by the import dialog checkboxes.</li>
+  <li><em>Four-Button "Export Audio Before Closing?" Dialog (src/window.py):</em> Removed the wordy single-step 4-button close prompt (All Tabs, Current Tab, Close Without Exporting, Cancel) and "export" terminology in _on_close_request(). <em>Reason:</em> Stacked four tall buttons up front even when users only wanted to close without saving, and used technical wording instead of plain "Save" / "Don't Save" choices.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Explicit Label Width Bounds &amp; Wrapping in Wikipedia Dialog (src/window.py):</em> Added set_max_width_chars() bounds to ellipsized article titles, notes, autocomplete entries, and trending subtitles, enabled wrapping and center justification on loading/error labels, and set set_propagate_natural_width(False) on both ScrolledWindow containers. <em>Reason:</em> Guarantees long Wikipedia article titles and descriptions ellipsize or wrap gracefully instead of widening the dialog past the window border.</li>
+  <li><em>Inner "Supported files" Bubble &amp; Format Pill Badges (src/window.ui, src/window.py, src/reading_comfort.py):</em> Added a dedicated rounded inner bubble (.drop-formats-bubble) displaying .TXT, .MD, .DOCX, .PDF, and .EPUB as individual pill badges (.drop-format-chip) with Light/Dark and paper-tint adaptive CSS plus explicit Python-side class attachment inside _setup_reading_comfort_ui(). <em>Reason:</em> Makes compatible file types effortless to scan at a glance and guarantees crisp styling across all themes and GTK 4.22 / GNOME 50 Flatpak builds.</li>
+  <li><em>Two-Step Save Audio Confirmation Helpers (src/window.py):</em> Added _create_audio_dialog_icon() (48px im.zackarious.ReadAloud.cd icon) and _prompt_save_audio_scope_on_close() so clicking Save opens a follow-up Current Tab / All Tabs picker only when 2+ tabs have unsaved audio (saving directly when only 1 tab is unsaved). <em>Reason:</em> Keeps the initial close prompt compact and avoids asking an unnecessary scope question for single-tab sessions.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Wikipedia Dialog Sizing &amp; Regression Test (src/window.py &amp; tests/test_wikipedia_importer.py):</em> Reduced expanded dialog target width from 920 px to 820 px (condensed: 420 px), tightened column widths (left_col: 340 px, trending_vbox: 400 px), and updated inner horizontal margins/spacing along with the matching width assertion in tests/test_wikipedia_importer.py. <em>Reason:</em> Ensures both columns fit comfortably within a 960 px window alongside Libadwaita's sheet chrome.</li>
+  <li><em>Friendlier Empty-Tab Welcome Copy &amp; Resource Bundle (src/window.ui &amp; src/readaloud.gresource):</em> Updated the dropzone heading to "Drop a file here to listen", simplified the subtitle to explain that chapters open in their own tabs, shortened the footer hint, and recompiled src/readaloud.gresource. <em>Reason:</em> Provides a warmer, easier-to-read starting prompt while keeping the existing 64px drag-and-drop icon.</li>
+  <li><em>Save Audio Close Dialog Copy &amp; Tests (src/window.py &amp; tests/test_tab_system.py):</em> Updated _on_close_request() to ask "Save Audio Before Closing?" with "Don't Save" and "Save" buttons (Esc cancels cleanly) and expanded tests/test_tab_system.py to 20 tests (430 total across 35 modules) covering the two-step flow and single-tab direct save. <em>Reason:</em> Uses friendlier everyday language and verifies the new close flow against regressions.</li>
+  <li><em>Documentation &amp; Wikimedia User-Agent Updates (README.md &amp; src/wikipedia_importer.py):</em> Added a human-friendly What's New in Version 1.9.3 section, updated release download links and test metadata to 1.9.3, and updated the Wikimedia User-Agent header to ReadAloud/1.9.3. <em>Reason:</em> Keeps user documentation and API headers synchronized with Version 1.9.3.</li>
+  <li><em>Application Version Increment (1.9.3):</em> Incremented application version by 0.0.1 to 1.9.3 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the 20 December 2026 release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Balanced Two-Column Wikipedia Dialog Layout:</em> Compacted the Import from Wikipedia dialog proportions so both the search column and Top 25 Trending pane sit cleanly inside the main window without clipping or pushing out the floating sheet, with tidy ellipsized headings and wrapped status labels. <em>Reason:</em> Improves visual polish and eliminates layout overflow warnings on GNOME, Ultramarine Linux, and Fedora desktops.</li>
+  <li><em>Redesigned Empty-Tab Drag &amp; Drop Card:</em> Replaced dense bullet text with a calmer welcome card featuring a rounded inner "Supported files" bubble and theme-adaptive pill badges (.TXT, .MD, .DOCX, .PDF, .EPUB) that match Light mode, Dark mode, and all 6 Low-Glare Paper Tints. <em>Reason:</em> Creates a cleaner, friendlier first impression and makes supported file formats immediately clear.</li>
+  <li><em>Compact Two-Step Save Audio Close Dialog:</em> Added a friendly 48px audio disc icon and trimmed the initial close prompt down to just "Don't Save" and "Save", moving the Current Tab / All Tabs choice to a follow-up dialog only when multiple tabs are unsaved. <em>Reason:</em> Saves vertical dialog space and makes the close prompt quick and intuitive to read.</li>
+</ul>
+
 <p><em>Version 1.9.2 - (19 December 2026)</em></p>
 <p>Version 1.9.2 delivers three major usability expansions—Accessibility &amp; Reading Comfort (offline OpenDyslexic font, adjustable spacing, 6 low-glare paper tints, and Full-Screen Focus Mode), Navigation &amp; Session Continuity (live word count and duration clock, timeline scrubber, click-any-word live jump, in-app volume slider, loop with pause gap, and persistent bookmarks), and Import &amp; Export Expansion (Microsoft Word .docx import, time-synced .srt subtitle export, and general web article URL extraction)—alongside Flatpak PDF drag-and-drop fixes, preselected import tag-stripping checkboxes, GTK 4.22 paper-tint rendering fixes, and timeline scrubbing reliability improvements.</p>
 
@@ -1735,7 +1768,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.2 - (19 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.3 - (20 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -1841,7 +1874,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.2 - (19 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.3 - (20 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2176,7 +2209,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.2"):
+    def __init__(self, version: str = "1.9.3"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2295,7 +2328,7 @@ class ReadAloudApplication(Adw.Application):
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.2"),
+            current_version=getattr(self, "app_version", "1.9.3"),
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2343,4 +2376,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.2")
+    main("1.9.3")

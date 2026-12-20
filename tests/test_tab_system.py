@@ -337,7 +337,7 @@ class TestTabSystem(unittest.TestCase):
         self.window._save_settings.assert_called_once()
 
     def test_close_request_with_unexported_audio_prompts_dialog(self):
-        """Verify _on_close_request shows export dialog with 'current' and 'all' options when text exists."""
+        """Verify _on_close_request shows a friendly 'Save' / 'Don't Save' dialog with an audio icon."""
         self.window.create_new_tab(title="Notes", text="Unexported notes content")
         self.assertGreater(len(self.window._get_unexported_audio_pages()), 0)
 
@@ -348,52 +348,87 @@ class TestTabSystem(unittest.TestCase):
             result = self.window._on_close_request(self.window)
             self.assertTrue(result)
             mock_dialog_cls.assert_called_once()
+            self.assertEqual(mock_dialog_cls.call_args.kwargs["heading"], "Save Audio Before Closing?")
+            self.assertNotIn("export", mock_dialog_cls.call_args.kwargs["heading"].lower())
+            self.assertNotIn("export", mock_dialog_cls.call_args.kwargs["body"].lower())
 
-            # Verify responses added to dialog
-            response_ids = [call[0][0] for call in mock_dialog.add_response.call_args_list]
-            self.assertIn("cancel", response_ids)
-            self.assertIn("discard", response_ids)
-            self.assertIn("current", response_ids)
-            self.assertIn("all", response_ids)
+            # Verify friendly audio icon attached
+            mock_dialog.set_extra_child.assert_called_once()
+            icon = mock_dialog.set_extra_child.call_args[0][0]
+            self.assertIsInstance(icon, Gtk.Image)
+            self.assertEqual(icon.get_icon_name(), "im.zackarious.ReadAloud.cd")
+
+            # Verify initial options are strictly 'Don't Save' and 'Save'
+            responses = [(call[0][0], call[0][1]) for call in mock_dialog.add_response.call_args_list]
+            self.assertEqual(responses, [("discard", "Don't Save"), ("save", "Save")])
             mock_dialog.choose.assert_called_once()
 
     def test_close_request_dialog_responses(self):
-        """Verify dialog responses trigger discard, current tab export, and all tabs export."""
+        """Verify 'Don't Save' closes, and 'Save' prompts Current Tab vs All Tabs when multiple tabs are unsaved."""
         page1 = self.window.tab_view.get_nth_page(0)
         buf1 = self.window.main_text_view.get_buffer()
         buf1.set_text("Text in tab 1")
         page2 = self.window.create_new_tab(title="Tab 2", text="Text in tab 2")
 
         with patch('src.window.Adw.AlertDialog') as mock_dialog_cls:
-            mock_dialog = MagicMock()
-            mock_dialog_cls.return_value = mock_dialog
+            first_dialog = MagicMock()
+            scope_dialog = MagicMock()
+            mock_dialog_cls.side_effect = [first_dialog, scope_dialog]
 
             self.window._on_close_request(self.window)
-            on_choose_callback = mock_dialog.choose.call_args[0][2]
+            on_choose_callback = first_dialog.choose.call_args[0][2]
 
-            # 1. Test "discard" response
+            # 1. Test "discard" (Don't Save) response
             self.window._do_close = MagicMock()
-            mock_dialog.choose_finish.return_value = "discard"
-            on_choose_callback(mock_dialog, None)
+            first_dialog.choose_finish.return_value = "discard"
+            on_choose_callback(first_dialog, None)
             self.window._do_close.assert_called_once()
 
-            # 2. Test "current" response
+            # 2. Test "save" opens second scope dialog with Current Tab / All Tabs
+            first_dialog.choose_finish.return_value = "save"
+            on_choose_callback(first_dialog, None)
+            scope_dialog.choose.assert_called_once()
+            scope_responses = [call[0][0] for call in scope_dialog.add_response.call_args_list]
+            self.assertIn("current", scope_responses)
+            self.assertIn("all", scope_responses)
+            on_scope_callback = scope_dialog.choose.call_args[0][2]
+
+            # 3. Test "current" response
             self.window._export_audio_for_page = MagicMock()
-            mock_dialog.choose_finish.return_value = "current"
-            on_choose_callback(mock_dialog, None)
+            scope_dialog.choose_finish.return_value = "current"
+            on_scope_callback(scope_dialog, None)
             self.window._export_audio_for_page.assert_called_once_with(
                 page2,
                 on_complete=self.window._do_close
             )
 
-            # 3. Test "all" response
+            # 4. Test "all" response
             self.window._export_all_tabs_audio_dialog = MagicMock()
-            mock_dialog.choose_finish.return_value = "all"
-            on_choose_callback(mock_dialog, None)
+            scope_dialog.choose_finish.return_value = "all"
+            on_scope_callback(scope_dialog, None)
             self.window._export_all_tabs_audio_dialog.assert_called_once()
             called_kwargs = self.window._export_all_tabs_audio_dialog.call_args[1]
             self.assertEqual(len(called_kwargs['pages_to_export']), 2)
             self.assertEqual(called_kwargs['on_complete'], self.window._do_close)
+
+    def test_close_request_single_unsaved_tab_saves_directly(self):
+        """Verify clicking 'Save' with only 1 unsaved tab skips the second prompt and saves directly."""
+        page0 = self.window.tab_view.get_nth_page(0)
+        self.window.main_text_view.get_buffer().set_text("Only tab text")
+        self.window._export_audio_for_page = MagicMock()
+
+        with patch('src.window.Adw.AlertDialog') as mock_dialog_cls:
+            first_dialog = MagicMock()
+            mock_dialog_cls.return_value = first_dialog
+            self.window._on_close_request(self.window)
+            on_choose_callback = first_dialog.choose.call_args[0][2]
+            first_dialog.choose_finish.return_value = "save"
+            on_choose_callback(first_dialog, None)
+            mock_dialog_cls.assert_called_once()
+            self.window._export_audio_for_page.assert_called_once_with(
+                page0,
+                on_complete=self.window._do_close
+            )
 
     def test_page_exported_audio_text_tracking(self):
         """Verify _page_has_unexported_audio tracks audio export state accurately."""

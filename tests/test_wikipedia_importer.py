@@ -585,7 +585,7 @@ class TestWikipediaImporter(unittest.TestCase):
         # Expand pane again
         dialog._toggle_trending(expand=True)
         self.assertTrue(dialog._trending_revealer.get_reveal_child())
-        self.assertEqual(dialog.get_content_width(), 920)
+        self.assertEqual(dialog.get_content_width(), 820)
 
     def test_dialog_trending_row_activation_and_import(self):
         win = ReadAloudWindow(application=self.app)

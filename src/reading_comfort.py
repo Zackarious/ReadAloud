@@ -517,6 +517,17 @@ def build_reading_comfort_css(
             .reading-surface.{tint_cls} .drag-drop-card label {{
                 color: {fg};
             }}
+            .{tint_cls} .reading-surface .drop-formats-bubble,
+            .reading-surface.{tint_cls} .drop-formats-bubble {{
+                background-color: alpha({fg}, 0.05);
+                border-color: alpha({fg}, 0.18);
+            }}
+            .{tint_cls} .reading-surface .drop-format-chip,
+            .reading-surface.{tint_cls} .drop-format-chip {{
+                background-color: alpha({fg}, 0.08);
+                border-color: alpha({fg}, 0.18);
+                color: {fg};
+            }}
             window.focus-mode-active.{tint_cls} .focus-bottom-area {{
                 background-color: {bg};
                 color: {fg};

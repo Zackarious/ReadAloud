@@ -978,6 +978,22 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             line-height: 1.45;
             color: alpha(@window_fg_color, 0.85);
         }
+        .drop-formats-bubble {
+            padding: 12px 18px;
+            border-radius: 14px;
+            border: 1px solid alpha(@borders, 0.55);
+            background-color: alpha(@window_fg_color, 0.04);
+        }
+        .drop-format-chip {
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-size: 0.85em;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: alpha(@window_fg_color, 0.90);
+            background-color: alpha(@window_fg_color, 0.07);
+            border: 1px solid alpha(@window_fg_color, 0.14);
+        }
 
         /* Header and bottom toolbar action buttons - styled with hover background */
         .header-icon-btn,
@@ -1955,8 +1971,67 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 unexported.append(page)
         return unexported
 
+    def _create_audio_dialog_icon(self, pixel_size=48):
+        """Creates a friendly audio icon widget for Save Audio dialogs."""
+        icon = Gtk.Image.new_from_icon_name("im.zackarious.ReadAloud.cd")
+        icon.set_pixel_size(pixel_size)
+        icon.set_halign(Gtk.Align.CENTER)
+        icon.set_margin_top(2)
+        icon.set_margin_bottom(2)
+        return icon
+
+    def _prompt_save_audio_scope_on_close(self, unexported_pages):
+        """Prompts whether to save audio for the current tab or all unsaved tabs on close."""
+        current_page = self.tab_view.get_selected_page() if hasattr(self, 'tab_view') else None
+        target_page = current_page if (current_page and self._get_text_for_page(current_page).strip()) else unexported_pages[0]
+
+        if len(unexported_pages) <= 1:
+            self._export_audio_for_page(
+                target_page,
+                on_complete=self._do_close
+            )
+            return
+
+        scope_dialog = Adw.AlertDialog(
+            heading=_("Which Tabs to Save?"),
+            body=_("Do you want to save audio for just the current tab, or for all {count} tabs?").format(
+                count=len(unexported_pages)
+            ),
+        )
+        scope_dialog.set_extra_child(self._create_audio_dialog_icon())
+        scope_dialog.add_response("cancel", _("Cancel"))
+        scope_dialog.add_response("current", _("Current Tab"))
+        scope_dialog.add_response("all", _("All Tabs"))
+        scope_dialog.set_response_appearance("current", Adw.ResponseAppearance.DEFAULT)
+        scope_dialog.set_response_appearance("all", Adw.ResponseAppearance.SUGGESTED)
+        scope_dialog.set_default_response("all")
+        scope_dialog.set_close_response("cancel")
+
+        def on_scope_choose(dlg, result):
+            try:
+                scope_choice = dlg.choose_finish(result)
+            except Exception:
+                return
+
+            if scope_choice == "current":
+                self._export_audio_for_page(
+                    target_page,
+                    on_complete=self._do_close
+                )
+            elif scope_choice == "all":
+                pages_to_export = [
+                    (p, self._get_text_for_page(p))
+                    for p in unexported_pages
+                ]
+                self._export_all_tabs_audio_dialog(
+                    pages_to_export=pages_to_export,
+                    on_complete=self._do_close
+                )
+
+        scope_dialog.choose(self, None, on_scope_choose)
+
     def _on_close_request(self, window):
-        """Intercepts window close and prompts user to export unexported audio."""
+        """Intercepts window close and prompts user to save unsaved audio."""
         if getattr(self, '_force_close', False):
             return False
 
@@ -1978,17 +2053,17 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 self._preserve_bookmark_on_next_stop = False
 
         dialog = Adw.AlertDialog(
-            heading=_("Export Audio Before Closing?"),
-            body=_("There are audio files that have not been exported yet. Do you wish to export the current tab or all tabs before closing?")
+            heading=_("Save Audio Before Closing?"),
+            body=_("You have unsaved audio. Would you like to save it before closing?")
         )
-        dialog.add_response("cancel", _("Cancel"))
-        dialog.add_response("discard", _("Close Without Exporting"))
-        dialog.add_response("current", _("Current Tab"))
-        dialog.add_response("all", _("All Tabs"))
+        dialog.set_extra_child(self._create_audio_dialog_icon())
+        dialog.add_response("discard", _("Don't Save"))
+        dialog.add_response("save", _("Save"))
 
         dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.set_response_appearance("current", Adw.ResponseAppearance.DEFAULT)
-        dialog.set_response_appearance("all", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("save")
+        dialog.set_close_response("cancel")
 
         def on_choose(dlg, result):
             try:
@@ -1998,22 +2073,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
             if choice == "discard":
                 self._do_close()
-            elif choice == "current":
-                current_page = self.tab_view.get_selected_page() if hasattr(self, 'tab_view') else None
-                target_page = current_page if (current_page and self._get_text_for_page(current_page).strip()) else unexported_pages[0]
-                self._export_audio_for_page(
-                    target_page,
-                    on_complete=self._do_close
-                )
-            elif choice == "all":
-                pages_to_export = [
-                    (p, self._get_text_for_page(p))
-                    for p in unexported_pages
-                ]
-                self._export_all_tabs_audio_dialog(
-                    pages_to_export=pages_to_export,
-                    on_complete=self._do_close
-                )
+            elif choice == "save":
+                self._prompt_save_audio_scope_on_close(unexported_pages)
 
         dialog.choose(self, None, on_choose)
         return True
@@ -3872,7 +3933,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             heading=_("Import from Wikipedia"),
             body=_("Enter a Wikipedia article topic or full URL. Each article will be imported into a tab with all tags stripped for speech synthesis:")
         )
-        dialog.set_content_width(920)
+        dialog.set_content_width(820)
         dialog.set_prefer_wide_layout(True)
         if hasattr(self, 'get_width') and self.get_width() < 960:
             try:
@@ -3880,14 +3941,14 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
-        main_hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        main_hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         main_hbox.set_margin_top(4)
         main_hbox.set_margin_bottom(4)
-        main_hbox.set_margin_start(16)
-        main_hbox.set_margin_end(16)
+        main_hbox.set_margin_start(8)
+        main_hbox.set_margin_end(8)
 
         left_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        left_col.set_size_request(390, -1)
+        left_col.set_size_request(340, -1)
         left_col.set_hexpand(False)
 
         # Wikipedia Globe Logo
@@ -3928,6 +3989,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         sugg_scrolled = Gtk.ScrolledWindow()
         sugg_scrolled.set_propagate_natural_height(True)
+        sugg_scrolled.set_propagate_natural_width(False)
         sugg_scrolled.set_min_content_height(140)
         sugg_scrolled.set_max_content_height(170)
         sugg_scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -4013,6 +4075,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 text_col.set_hexpand(True)
                 title_lbl = Gtk.Label(label=sugg.title)
                 title_lbl.set_halign(Gtk.Align.START)
+                title_lbl.set_ellipsize(3)
+                title_lbl.set_max_width_chars(30)
                 title_lbl.add_css_class("heading")
                 text_col.append(title_lbl)
 
@@ -4022,6 +4086,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                     desc_lbl.add_css_class("dim-label")
                     desc_lbl.add_css_class("caption")
                     desc_lbl.set_ellipsize(3)
+                    desc_lbl.set_max_width_chars(34)
                     text_col.append(desc_lbl)
 
                 row_box.append(text_col)
@@ -4159,12 +4224,13 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         trending_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_RIGHT)
         trending_revealer.set_reveal_child(True)
 
-        right_container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        right_container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         v_sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         right_container.append(v_sep)
 
         trending_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        trending_vbox.set_size_request(450, -1)
+        trending_vbox.set_size_request(400, -1)
+        trending_vbox.set_hexpand(True)
         right_container.append(trending_vbox)
         trending_revealer.set_child(right_container)
         main_hbox.append(trending_revealer)
@@ -4183,6 +4249,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         trending_sub_lbl.add_css_class("dim-label")
         trending_sub_lbl.set_halign(Gtk.Align.START)
         trending_sub_lbl.set_ellipsize(3)
+        trending_sub_lbl.set_max_width_chars(36)
 
         trending_title_box.append(trending_title_lbl)
         trending_title_box.append(trending_sub_lbl)
@@ -4215,6 +4282,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         spinner.start()
         loading_lbl = Gtk.Label(label=_("Scraping Top 25 Trending Topics from Wikipedia…"))
         loading_lbl.add_css_class("dim-label")
+        loading_lbl.set_wrap(True)
+        loading_lbl.set_justify(Gtk.Justification.CENTER)
+        loading_lbl.set_max_width_chars(36)
         loading_box.append(spinner)
         loading_box.append(loading_lbl)
         trending_stack.add_named(loading_box, "loading")
@@ -4225,6 +4295,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         error_box.set_size_request(-1, 380)
         error_lbl = Gtk.Label(label=_("Could not load Top 25 Report."))
         error_lbl.add_css_class("dim-label")
+        error_lbl.set_wrap(True)
+        error_lbl.set_justify(Gtk.Justification.CENTER)
+        error_lbl.set_max_width_chars(36)
         retry_btn = Gtk.Button(label=_("Retry"))
         retry_btn.add_css_class("pill")
         retry_btn.set_halign(Gtk.Align.CENTER)
@@ -4235,8 +4308,10 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         # View 3: List View
         trending_scrolled = Gtk.ScrolledWindow()
         trending_scrolled.set_propagate_natural_height(True)
+        trending_scrolled.set_propagate_natural_width(False)
         trending_scrolled.set_min_content_height(380)
         trending_scrolled.set_max_content_height(460)
+        trending_scrolled.set_hexpand(True)
         trending_scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
         trending_listbox = Gtk.ListBox()
@@ -4322,6 +4397,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 t_title_lbl.set_halign(Gtk.Align.START)
                 t_title_lbl.add_css_class("heading")
                 t_title_lbl.set_ellipsize(3)
+                t_title_lbl.set_max_width_chars(28)
                 text_col.append(t_title_lbl)
 
                 views_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
@@ -4345,7 +4421,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                     notes_lbl = Gtk.Label(label=topic.notes)
                     notes_lbl.set_halign(Gtk.Align.START)
                     notes_lbl.add_css_class("caption")
-                    notes_lbl.set_max_width_chars(32)
+                    notes_lbl.set_max_width_chars(28)
                     notes_lbl.set_wrap(True)
                     notes_lbl.set_lines(2)
                     notes_lbl.set_ellipsize(3)
@@ -4404,15 +4480,15 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         trending_listbox.connect("row-activated", on_trending_row_activated)
 
-        condensed_width = [450]
+        condensed_width = [420]
 
         def toggle_trending(expand=None):
             current = trending_revealer.get_reveal_child()
             target = not current if expand is None else expand
             if target:
                 if not trending_revealer.get_reveal_child():
-                    condensed_width[0] = 450
-                dialog.set_content_width(920)
+                    condensed_width[0] = 420
+                dialog.set_content_width(820)
                 dialog.set_prefer_wide_layout(True)
                 trending_revealer.set_reveal_child(True)
                 toggle_trending_btn.set_label(_("Hide Trending Topics  ◀"))
@@ -5779,6 +5855,20 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             self.editor_overlay.add_css_class("reading-surface")
         if hasattr(self, "drop_placeholder") and isinstance(self.drop_placeholder, Gtk.Widget):
             self.drop_placeholder.add_css_class("drag-drop-card")
+            child = self.drop_placeholder.get_first_child()
+            while child:
+                if isinstance(child, Gtk.Box) and child.get_orientation() == Gtk.Orientation.VERTICAL:
+                    child.add_css_class("drop-formats-bubble")
+                    inner = child.get_first_child()
+                    while inner:
+                        if isinstance(inner, Gtk.Box):
+                            chip = inner.get_first_child()
+                            while chip:
+                                if isinstance(chip, Gtk.Label):
+                                    chip.add_css_class("drop-format-chip")
+                                chip = chip.get_next_sibling()
+                        inner = inner.get_next_sibling()
+                child = child.get_next_sibling()
         if hasattr(self, "bottom_area_box") and isinstance(self.bottom_area_box, Gtk.Widget):
             self.bottom_area_box.add_css_class("focus-bottom-area")
         if hasattr(self, "focus_floating_pill") and isinstance(self.focus_floating_pill, Gtk.Widget):

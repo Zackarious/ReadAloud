@@ -546,7 +546,7 @@
                 </child>
                 <child>
                   <object class="GtkLabel">
-                    <property name="label" translatable="yes">Drag &amp; Drop Files Here</property>
+                    <property name="label" translatable="yes">Drop a file here to listen</property>
                     <style>
                       <class name="title-2"/>
                     </style>
@@ -554,13 +554,10 @@
                 </child>
                 <child>
                   <object class="GtkLabel">
-                    <property name="label" translatable="yes">Drop .txt, .md, .docx, .pdf, or .epub files into ReadAloud to import them into tabs.
-
-• Compatible with TXT, MD, Word DOCX, PDF, and EPUB documents
-• Extracts book chapters into separate tabs
-• Strip brackets, pipes, hashes, stars, -, &gt;, or &lt; on import</property>
+                    <property name="label" translatable="yes">Drag any compatible document into ReadAloud and it will open right away — chapters get their own tabs.</property>
                     <property name="justify">center</property>
                     <property name="wrap">true</property>
+                    <property name="max-width-chars">46</property>
                     <style>
                       <class name="body"/>
                       <class name="drag-drop-desc"/>
@@ -568,8 +565,76 @@
                   </object>
                 </child>
                 <child>
+                  <object class="GtkBox" id="drop_formats_bubble">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">8</property>
+                    <property name="halign">center</property>
+                    <property name="margin-top">2</property>
+                    <property name="margin-bottom">2</property>
+                    <style>
+                      <class name="drop-formats-bubble"/>
+                    </style>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Supported files</property>
+                        <style>
+                          <class name="caption"/>
+                          <class name="dim-label"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">8</property>
+                        <property name="halign">center</property>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">.TXT</property>
+                            <style>
+                              <class name="drop-format-chip"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">.MD</property>
+                            <style>
+                              <class name="drop-format-chip"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">.DOCX</property>
+                            <style>
+                              <class name="drop-format-chip"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">.PDF</property>
+                            <style>
+                              <class name="drop-format-chip"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">.EPUB</property>
+                            <style>
+                              <class name="drop-format-chip"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkLabel">
-                    <property name="label" translatable="yes">Or click anywhere and start typing to begin</property>
+                    <property name="label" translatable="yes">Or just click anywhere and start typing</property>
                     <style>
                       <class name="caption"/>
                       <class name="dim-label"/>
