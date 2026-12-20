@@ -159,6 +159,20 @@
                     "sha256": "b80878c9f40111313e55da8ba20bdba06d8fa3969fc68304167741bbf9e082ed"
                 }
             ]
+        },
+        {
+            "name": "python3-pypdf",
+            "buildsystem": "simple",
+            "build-commands": [
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"pypdf\" --no-build-isolation"
+            ],
+            "sources": [
+                {
+                    "type": "file",
+                    "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl",
+                    "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7"
+                }
+            ]
         }
     ]
 }

@@ -261,9 +261,25 @@ class BaseAudioPlayer:
         """Returns current playback position in seconds, or -1.0 if not playing."""
         return -1.0
 
+    def get_duration(self) -> float:
+        """Returns total or currently available playback duration in seconds, or -1.0 if unknown."""
+        return -1.0
+
     def seek(self, seconds_delta: float) -> bool:
         """Seeks playback relatively by seconds_delta seconds."""
         return False
+
+    def seek_to(self, target_seconds: float) -> bool:
+        """Seeks playback to an absolute timestamp in seconds."""
+        return False
+
+    def set_volume(self, volume: float) -> None:
+        """Sets per-player audio volume in [0.0, 1.0]."""
+        self._volume = max(0.0, min(1.0, float(volume)))
+
+    def get_volume(self) -> float:
+        """Returns current per-player audio volume in [0.0, 1.0]."""
+        return float(getattr(self, "_volume", 1.0))
 
 
 class GStreamerAudioPlayer(BaseAudioPlayer):
@@ -279,6 +295,10 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
         self._seeking = False
         self._stream_buffer: StreamingPCMBuffer | None = None
         self._stream_frame_offset = 0
+        self._volume = 1.0
+        self._volume_elem = None
+        self._last_seek_target: float | None = None
+        self._last_seek_monotonic: float = 0.0
         self._on_eos = None
         self._on_error = None
 
@@ -302,10 +322,25 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
         last_error = None
         for sink in available_sinks:
             try:
-                pipeline_str = f'filesrc location="{clean_path}" ! decodebin ! audioconvert ! audioresample ! {sink}'
-                pipeline = Gst.parse_launch(pipeline_str)
+                pipeline = None
+                for with_vol in (True, False):
+                    vol_stage = "volume name=vol ! " if with_vol else ""
+                    pipeline_str = f'filesrc location="{clean_path}" ! decodebin ! audioconvert ! audioresample ! {vol_stage}{sink}'
+                    try:
+                        pipeline = Gst.parse_launch(pipeline_str)
+                    except Exception:
+                        pipeline = None
+                    if pipeline:
+                        break
                 if not pipeline:
                     continue
+
+                vol_elem = pipeline.get_by_name("vol")
+                if vol_elem is not None:
+                    try:
+                        vol_elem.set_property("volume", float(self._volume))
+                    except Exception:
+                        pass
 
                 bus = pipeline.get_bus()
                 bus.add_signal_watch()
@@ -326,6 +361,7 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
 
                 self._pipeline = pipeline
                 self._bus = bus
+                self._volume_elem = vol_elem
                 return True
             except Exception as e:
                 last_error = e
@@ -396,13 +432,28 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
         last_error = None
         for sink in available_sinks:
             try:
-                pipeline_str = (
-                    f"appsrc name=src format=time stream-type=seekable max-bytes={rate * channels * 2} "
-                    f"! audioconvert ! audioresample ! {sink}"
-                )
-                pipeline = Gst.parse_launch(pipeline_str)
+                pipeline = None
+                for with_vol in (True, False):
+                    vol_stage = "volume name=vol ! " if with_vol else ""
+                    pipeline_str = (
+                        f"appsrc name=src format=time stream-type=seekable max-bytes={rate * channels * 2} "
+                        f"! audioconvert ! audioresample ! {vol_stage}{sink}"
+                    )
+                    try:
+                        pipeline = Gst.parse_launch(pipeline_str)
+                    except Exception:
+                        pipeline = None
+                    if pipeline:
+                        break
                 if not pipeline:
                     continue
+
+                vol_elem = pipeline.get_by_name("vol")
+                if vol_elem is not None:
+                    try:
+                        vol_elem.set_property("volume", float(self._volume))
+                    except Exception:
+                        pass
 
                 src = pipeline.get_by_name("src")
                 caps = Gst.Caps.from_string(
@@ -431,6 +482,7 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
 
                 self._pipeline = pipeline
                 self._bus = bus
+                self._volume_elem = vol_elem
                 return True
             except Exception as e:
                 last_error = e
@@ -482,33 +534,61 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
             self._pipeline.set_state(Gst.State.NULL)
             self._pipeline = None
             self._bus = None
+        self._volume_elem = None
         self._stream_buffer = None
+        self._last_seek_target = None
+        self._last_seek_monotonic = 0.0
+
+    def set_volume(self, volume: float) -> None:
+        self._volume = max(0.0, min(1.0, float(volume)))
+        if self._volume_elem is not None:
+            try:
+                self._volume_elem.set_property("volume", self._volume)
+            except Exception:
+                pass
+
+    def get_duration(self) -> float:
+        if self._stream_buffer is not None:
+            avail = self._stream_buffer.available_duration()
+            if avail > 0:
+                return avail
+        if self._pipeline:
+            success, dur_ns = self._pipeline.query_duration(Gst.Format.TIME)
+            if success and dur_ns > 0:
+                return dur_ns / Gst.SECOND
+        return -1.0
 
     def get_position(self) -> float:
         if self._pipeline:
             success, pos_ns = self._pipeline.query_position(Gst.Format.TIME)
             if success and pos_ns >= 0:
-                return pos_ns / Gst.SECOND
+                pos_s = pos_ns / Gst.SECOND
+                self._last_seek_target = pos_s
+                return pos_s
+            # During async FLUSH seek pre-roll (~20-80ms), return the sought timestamp instead of -1.0
+            if (
+                self._last_seek_target is not None
+                and (time.monotonic() - self._last_seek_monotonic) < 0.45
+            ):
+                return float(self._last_seek_target)
         return -1.0
 
-    def seek(self, seconds_delta: float) -> bool:
+    def seek_to(self, target_seconds: float) -> bool:
         if not self._pipeline:
             return False
         try:
-            success, pos_ns = self._pipeline.query_position(Gst.Format.TIME)
-            if not success or pos_ns < 0:
-                return False
+            max_ns = None
             success_dur, dur_ns = self._pipeline.query_duration(Gst.Format.TIME)
-            max_ns = dur_ns if (success_dur and dur_ns > 0) else None
+            if success_dur and dur_ns > 0:
+                max_ns = dur_ns
             if max_ns is None and self._stream_buffer is not None:
                 avail_s = self._stream_buffer.available_duration()
                 if avail_s > 0:
                     max_ns = int(avail_s * Gst.SECOND)
 
-            delta_ns = int(seconds_delta * Gst.SECOND)
-            target_ns = max(0, pos_ns + delta_ns)
+            target_ns = max(0, int(float(target_seconds) * Gst.SECOND))
             if max_ns is not None:
-                target_ns = min(target_ns, max(0, max_ns - int(0.2 * Gst.SECOND)))
+                target_ns = min(target_ns, max(0, max_ns - int(0.05 * Gst.SECOND)))
 
             if self._stream_buffer is not None:
                 self._seeking = True
@@ -516,10 +596,19 @@ class GStreamerAudioPlayer(BaseAudioPlayer):
             flags = Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT
             res = self._pipeline.seek_simple(Gst.Format.TIME, flags, target_ns)
             self._seeking = False
+            if res:
+                self._last_seek_target = target_ns / Gst.SECOND
+                self._last_seek_monotonic = time.monotonic()
             return bool(res)
         except Exception:
             self._seeking = False
             return False
+
+    def seek(self, seconds_delta: float) -> bool:
+        pos = self.get_position()
+        if pos < 0:
+            return False
+        return self.seek_to(max(0.0, pos + float(seconds_delta)))
 
 
 class SoundDeviceAudioPlayer(BaseAudioPlayer):
@@ -536,6 +625,7 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
         self._stream_reached_eof = False
         self._sample_rate = 22050
         self._current_frame = 0
+        self._volume = 1.0
         self._is_paused = False
         self._stopped = False
         self._on_eos = None
@@ -601,7 +691,9 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
                         raise sd.CallbackStop()
 
                     chunk_size = min(frames, remaining)
-                    outdata[:chunk_size] = self._audio_data[self._current_frame:self._current_frame + chunk_size]
+                    slice_data = self._audio_data[self._current_frame:self._current_frame + chunk_size]
+                    vol = self._volume
+                    outdata[:chunk_size] = slice_data if vol >= 0.999 else (slice_data * vol)
                     if chunk_size < frames:
                         outdata[chunk_size:].fill(0)
                     self._current_frame += chunk_size
@@ -676,7 +768,8 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
                         # Transient underrun while producer is still synthesizing: stay silent without advancing
                         return
 
-                    outdata[:produced] = chunk
+                    vol = self._volume
+                    outdata[:produced] = chunk if vol >= 0.999 else (chunk * vol)
                     if produced < frames:
                         outdata[produced:].fill(0)
                     self._current_frame += produced
@@ -727,13 +820,26 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
                 pass
             self._stream = None
 
+    def set_volume(self, volume: float) -> None:
+        with self._lock:
+            self._volume = max(0.0, min(1.0, float(volume)))
+
+    def get_duration(self) -> float:
+        with self._lock:
+            if self._audio_data is not None and self._sample_rate > 0:
+                return len(self._audio_data) / float(self._sample_rate)
+            if self._stream_buffer is not None:
+                avail = self._stream_buffer.available_duration()
+                return avail if avail > 0 else -1.0
+        return -1.0
+
     def get_position(self) -> float:
         with self._lock:
             if (self._audio_data is not None or self._stream_buffer is not None) and self._sample_rate > 0:
                 return self._current_frame / float(self._sample_rate)
         return -1.0
 
-    def seek(self, seconds_delta: float) -> bool:
+    def seek_to(self, target_seconds: float) -> bool:
         with self._lock:
             if self._sample_rate <= 0:
                 return False
@@ -745,11 +851,16 @@ class SoundDeviceAudioPlayer(BaseAudioPlayer):
                     return False
             else:
                 return False
-            current_sec = self._current_frame / float(self._sample_rate)
-            target_sec = max(0.0, current_sec + seconds_delta)
+            target_sec = max(0.0, float(target_seconds))
             target_sec = min(target_sec, max(0.0, total_sec - 0.2))
             self._current_frame = int(target_sec * self._sample_rate)
             return True
+
+    def seek(self, seconds_delta: float) -> bool:
+        pos = self.get_position()
+        if pos < 0:
+            return False
+        return self.seek_to(max(0.0, pos + float(seconds_delta)))
 
 
 class WinSoundAudioPlayer(BaseAudioPlayer):

@@ -490,6 +490,17 @@ class Reader():
         self._is_paused = False   # Pause intent: True even before pipeline exists
         self._stopped = False     # Explicit stop: prevents stale synthesis from playing
         self._cancelled = False   # Explicit cancel: immediately aborts background synthesis loop
+        init_vol = 1.0
+        if window is not None and hasattr(window, "playback_volume"):
+            try:
+                init_vol = max(0.0, min(1.0, float(window.playback_volume)))
+            except Exception:
+                init_vol = 1.0
+        self._volume = init_vol
+        self._total_phonetic_weight = 0.0
+        self._synthesized_phonetic_weight = 0.0
+        self._synthesized_duration = 0.0
+        self._synthesis_finished = False
 
         self.voicemanager = VoiceManager(self)
 
@@ -678,6 +689,14 @@ class Reader():
 
             self.word_timings = []
             current_audio_time = 0.0
+            self._synthesized_duration = 0.0
+            self._synthesized_phonetic_weight = 0.0
+            self._synthesis_finished = False
+            self._total_phonetic_weight = sum(
+                float(w.get('weight', 1.0))
+                for s in sentence_info
+                for w in s.get('words', [])
+            )
 
             total_sentences = len(sentence_info)
             total_words = sum(len(s.get('words', [])) for s in sentence_info)
@@ -744,6 +763,8 @@ class Reader():
 
                 self.word_timings.extend(new_timings)
                 current_audio_time += sent_duration
+                self._synthesized_duration = current_audio_time
+                self._synthesized_phonetic_weight += total_weight
 
                 if stream_buf is not None:
                     stream_buf.append_int16_bytes(pcm_bytes)
@@ -871,6 +892,7 @@ class Reader():
 
                     if not (getattr(self, '_cancelled', False) or getattr(self, '_stopped', False)):
                         self.temp_path = f.name
+                        self._synthesis_finished = True
 
             if stream_buf is not None:
                 if getattr(self, '_cancelled', False) or getattr(self, '_stopped', False):
@@ -955,19 +977,79 @@ class Reader():
         """Encodes WAV to MP3 (default 64 kbps mono CBR) with GStreamer and lameenc fallback"""
         convert_wav_to_mp3(src_wav_path, dest_mp3_path, bitrate=bitrate, mono=mono)
 
-    def save_audio_file(self, file):  # Saves audio file with file chooser dialog
+    def save_audio_file(self, file, export_srt: bool | None = None):  # Saves audio file (+ optional .srt subtitles)
         if not self.temp_path or not os.path.exists(self.temp_path):
             raise FileNotFoundError("No synthesized audio is currently available to save.")
 
-        dest_path = file.get_path() if hasattr(file, 'get_path') else str(file)
+        from .subtitle_exporter import (
+            derive_srt_sidecar_path,
+            get_wav_duration_seconds,
+            write_srt_file,
+        )
 
-        if dest_path.lower().endswith(".wav"):
+        dest_path = file.get_path() if hasattr(file, 'get_path') else str(file)
+        lower_dest = dest_path.lower()
+
+        if lower_dest.endswith(".srt"):
+            fallback_dur = float(getattr(self, "_synthesized_duration", 0.0) or 0.0)
+            if fallback_dur <= 0.0:
+                fallback_dur = get_wav_duration_seconds(self.temp_path)
+            written = write_srt_file(
+                dest_path,
+                getattr(self, "word_timings", None),
+                fallback_text=getattr(self, "original_text", ""),
+                fallback_duration=fallback_dur,
+            )
+            if not written:
+                raise ValueError("No spoken words available to generate SubRip (.srt) subtitles.")
+            return dest_path
+
+        if lower_dest.endswith(".wav"):
             shutil.copy2(self.temp_path, dest_path)
         else:
-            if not dest_path.lower().endswith(".mp3"):
+            if not lower_dest.endswith(".mp3"):
                 dest_path = f"{dest_path}.mp3"
             self.convert_to_mp3(self.temp_path, dest_path, bitrate=64, mono=True)
 
+        should_export_srt = (
+            bool(export_srt)
+            if export_srt is not None
+            else bool(
+                hasattr(self, "window")
+                and self.window is not None
+                and getattr(self.window, "export_srt_subtitles", False)
+            )
+        )
+        if should_export_srt:
+            fallback_dur = float(getattr(self, "_synthesized_duration", 0.0) or 0.0)
+            if fallback_dur <= 0.0:
+                fallback_dur = get_wav_duration_seconds(self.temp_path)
+            srt_path = derive_srt_sidecar_path(dest_path)
+            write_srt_file(
+                srt_path,
+                getattr(self, "word_timings", None),
+                fallback_text=getattr(self, "original_text", ""),
+                fallback_duration=fallback_dur,
+            )
+        return dest_path
+
+    def _notify_window_natural_eos(self):
+        """Notifies the parent window that playback reached natural end-of-stream (for Loop / auto-reset)."""
+        if not (hasattr(self, 'window') and self.window):
+            return False
+        if getattr(self.window, 'reader', None) is not self:
+            return False
+        if hasattr(self.window, 'on_playback_finished_naturally'):
+            self.window.on_playback_finished_naturally()
+        else:
+            self.window.stop_playback()
+        return False
+
+    def _dispatch_natural_eos(self):
+        if threading.current_thread() is threading.main_thread():
+            self._notify_window_natural_eos()
+        else:
+            GLib.idle_add(self._notify_window_natural_eos)
     def play_cached_audio(self):
         """Plays the already synthesized audio file from the beginning."""
         if not self.temp_path or not os.path.exists(self.temp_path):
@@ -990,9 +1072,7 @@ class Reader():
 
         def on_eos():
             print("Playback finished")
-            if hasattr(self, 'window') and self.window:
-                if getattr(self.window, 'reader', None) is self:
-                    self.window.stop_playback()
+            self._dispatch_natural_eos()
             if callback:
                 GLib.idle_add(callback)
 
@@ -1009,6 +1089,8 @@ class Reader():
         last_error = None
         for player in chain:
             try:
+                if hasattr(player, "set_volume"):
+                    player.set_volume(getattr(self, "_volume", 1.0))
                 success = player.play(
                     file_path,
                     on_eos=on_eos,
@@ -1048,9 +1130,7 @@ class Reader():
 
         def on_eos():
             print("Playback finished")
-            if hasattr(self, 'window') and self.window:
-                if getattr(self.window, 'reader', None) is self:
-                    self.window.stop_playback()
+            self._dispatch_natural_eos()
             if callback:
                 GLib.idle_add(callback)
 
@@ -1058,6 +1138,8 @@ class Reader():
             if not getattr(player, "supports_streaming", False):
                 continue
             try:
+                if hasattr(player, "set_volume"):
+                    player.set_volume(getattr(self, "_volume", 1.0))
                 success = player.play_stream(
                     pcm_buffer,
                     on_eos=on_eos,
@@ -1078,10 +1160,7 @@ class Reader():
     def _on_gst_message(self, bus, message, pipeline, file_path, callback):
         if message.type == Gst.MessageType.EOS:
             print("Playback finished")
-            if hasattr(self, 'window') and self.window:
-                # Only stop the window if this reader is still the active one
-                if getattr(self.window, 'reader', None) is self:
-                    self.window.stop_playback()
+            self._dispatch_natural_eos()
             if callback:
                 GLib.idle_add(callback)
         elif message.type == Gst.MessageType.ERROR:
@@ -1128,6 +1207,76 @@ class Reader():
             if success and pos_ns >= 0:
                 return pos_ns / Gst.SECOND
         return -1.0
+
+    def set_volume(self, volume: float) -> None:
+        """Sets active and future playback volume in [0.0, 1.0]."""
+        self._volume = max(0.0, min(1.0, float(volume)))
+        if hasattr(self, "_player") and self._player and hasattr(self._player, "set_volume"):
+            try:
+                self._player.set_volume(self._volume)
+            except Exception:
+                pass
+
+    def get_volume(self) -> float:
+        """Returns current playback volume in [0.0, 1.0]."""
+        return float(getattr(self, "_volume", 1.0))
+
+    def get_synthesized_duration(self) -> float:
+        """Returns seconds of audio synthesized and available for instant seeking so far."""
+        synth_dur = float(getattr(self, "_synthesized_duration", 0.0) or 0.0)
+        if synth_dur > 0:
+            return synth_dur
+        timings = getattr(self, "word_timings", None)
+        if timings:
+            return float(timings[-1].get("end_time", 0.0) or 0.0)
+        if hasattr(self, "_player") and self._player and hasattr(self._player, "get_duration"):
+            dur = self._player.get_duration()
+            if isinstance(dur, (int, float)) and dur > 0:
+                return float(dur)
+        return 0.0
+
+    def get_total_duration(self) -> float:
+        """Returns exact total duration once synthesis completes, or live rate-extrapolated duration while streaming."""
+        timings = getattr(self, "word_timings", None)
+        if getattr(self, "_synthesis_finished", False):
+            if timings:
+                return float(timings[-1].get("end_time", 0.0) or 0.0)
+            synth_dur = float(getattr(self, "_synthesized_duration", 0.0) or 0.0)
+            if synth_dur > 0:
+                return synth_dur
+
+        synth_dur = float(getattr(self, "_synthesized_duration", 0.0) or 0.0)
+        synth_w = float(getattr(self, "_synthesized_phonetic_weight", 0.0) or 0.0)
+        total_w = float(getattr(self, "_total_phonetic_weight", 0.0) or 0.0)
+        if synth_dur > 0 and synth_w > 0 and total_w > synth_w:
+            return synth_dur * (total_w / synth_w)
+        if synth_dur > 0:
+            return synth_dur
+        if timings:
+            return float(timings[-1].get("end_time", 0.0) or 0.0)
+        if hasattr(self, "_player") and self._player and hasattr(self._player, "get_duration"):
+            dur = self._player.get_duration()
+            if isinstance(dur, (int, float)) and dur > 0:
+                return float(dur)
+        return 0.0
+
+    def seek_to(self, target_seconds: float) -> bool:
+        """Seeks playback to an exact absolute timestamp in seconds."""
+        if hasattr(self, "_player") and self._player and hasattr(self._player, "seek_to"):
+            return self._player.seek_to(target_seconds)
+        if not self._current_pipeline:
+            return False
+        try:
+            target_ns = max(0, int(float(target_seconds) * Gst.SECOND))
+            success_dur, dur_ns = self._current_pipeline.query_duration(Gst.Format.TIME)
+            if success_dur and dur_ns > 0:
+                target_ns = min(target_ns, max(0, dur_ns - int(0.05 * Gst.SECOND)))
+            flags = Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT
+            res = self._current_pipeline.seek_simple(Gst.Format.TIME, flags, target_ns)
+            return bool(res)
+        except Exception as e:
+            print(f"Seek error: {e}")
+            return False
 
     def seek(self, seconds_delta: float) -> bool:
         """Seeks playback relatively by seconds_delta seconds (+15s forward, -15s backward)."""

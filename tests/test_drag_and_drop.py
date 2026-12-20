@@ -68,10 +68,10 @@ class TestDragAndDrop(unittest.TestCase):
             self.assertNotIn(ext, ('.txt', '.md'))
 
     def test_incompatible_file_alert_triggered(self):
-        """Dropping an unsupported file (e.g. DOCX) triggers _alert_incompatible_files without creating extra tabs."""
+        """Dropping an unsupported file (e.g. ZIP) triggers _alert_incompatible_files without creating extra tabs."""
         initial_pages = self.window.tab_view.get_n_pages()
         with patch.object(self.window, '_alert_incompatible_files') as mock_alert:
-            docx_file = Gio.File.new_for_path("/tmp/sample.docx")
+            docx_file = Gio.File.new_for_path("/tmp/sample.zip")
             mock_file_list = MagicMock()
             mock_file_list.get_files.return_value = [docx_file]
 
@@ -231,14 +231,13 @@ class TestDragAndDrop(unittest.TestCase):
         self.assertIn("hash", check_map)
         self.assertIn("star", check_map)
 
-        # Initially all False
+        # Initially all preselected (True) so users can untick only the ones they want to keep
         opts = self.window._get_selected_stripping_from_checkboxes(check_map)
-        self.assertFalse(any(opts.values()))
+        self.assertTrue(all(opts.values()))
 
-        # Check round, pipe, and star
-        check_map["round"].set_active(True)
-        check_map["pipe"].set_active(True)
-        check_map["star"].set_active(True)
+        # Untick square and hash, leaving round, pipe, and star checked
+        check_map["square"].set_active(False)
+        check_map["hash"].set_active(False)
         opts = self.window._get_selected_stripping_from_checkboxes(check_map)
         self.assertTrue(opts["strip_round"])
         self.assertFalse(opts["strip_square"])
@@ -287,11 +286,11 @@ class TestDragAndDrop(unittest.TestCase):
             extra_box = dialog.get_extra_child()
             self.assertIsNotNone(extra_box)
 
-            # Activate pipe checkbox
+            # All checkboxes start preselected; untick non-pipe checkboxes to keep round and hash
             child = extra_box.get_first_child()
             while child:
-                if isinstance(child, Gtk.CheckButton) and "pipe" in child.get_label().lower():
-                    child.set_active(True)
+                if isinstance(child, Gtk.CheckButton):
+                    child.set_active("pipe" in child.get_label().lower())
                 child = child.get_next_sibling()
 
             dialog.emit('response', 'existing')
@@ -338,15 +337,20 @@ class TestDragAndDrop(unittest.TestCase):
         chk_hash = check_map["hash"]
         chk_star = check_map["star"]
 
-        # Initially, all are unchecked and button label is "Select All"
-        self.assertEqual(btn.get_label(), "Select All")
-        self.assertFalse(chk_round.get_active())
-        self.assertFalse(chk_square.get_active())
-        self.assertFalse(chk_pipe.get_active())
-        self.assertFalse(chk_hash.get_active())
-        self.assertFalse(chk_star.get_active())
+        # Initially, all are preselected (checked) and button label is "Deselect All"
+        self.assertEqual(btn.get_label(), "Deselect All")
+        self.assertTrue(chk_round.get_active())
+        self.assertTrue(chk_square.get_active())
+        self.assertTrue(chk_pipe.get_active())
+        self.assertTrue(chk_hash.get_active())
+        self.assertTrue(chk_star.get_active())
 
-        # Click "Select All" -> all should be checked and label becomes "Deselect All"
+        # Manually untick one checkbox -> button switches to "Select All"
+        chk_pipe.set_active(False)
+        self.assertEqual(btn.get_label(), "Select All")
+        self.assertFalse(chk_pipe.get_active())
+
+        # Click "Select All" -> all become checked again and label becomes "Deselect All"
         btn.emit("clicked")
         self.assertEqual(btn.get_label(), "Deselect All")
         self.assertTrue(chk_round.get_active())
@@ -355,16 +359,7 @@ class TestDragAndDrop(unittest.TestCase):
         self.assertTrue(chk_hash.get_active())
         self.assertTrue(chk_star.get_active())
 
-        # Manually uncheck one checkbox -> button should switch back to "Select All"
-        chk_pipe.set_active(False)
-        self.assertEqual(btn.get_label(), "Select All")
-
-        # Click "Select All" again -> all should be checked again
-        btn.emit("clicked")
-        self.assertEqual(btn.get_label(), "Deselect All")
-        self.assertTrue(chk_pipe.get_active())
-
-        # Click "Deselect All" -> all should become unchecked and label reverts to "Select All"
+        # Click "Deselect All" -> all become unchecked and label reverts to "Select All"
         btn.emit("clicked")
         self.assertEqual(btn.get_label(), "Select All")
         self.assertFalse(chk_round.get_active())
@@ -372,6 +367,11 @@ class TestDragAndDrop(unittest.TestCase):
         self.assertFalse(chk_pipe.get_active())
         self.assertFalse(chk_hash.get_active())
         self.assertFalse(chk_star.get_active())
+
+        # Click "Select All" once more -> all re-checked
+        btn.emit("clicked")
+        self.assertEqual(btn.get_label(), "Deselect All")
+        self.assertTrue(chk_round.get_active())
 
     def test_drop_epub_into_empty_tab_creates_chapter_tabs(self):
         """Dropping a multi-chapter EPUB file into an empty tab creates tabs for each chapter."""
@@ -543,6 +543,36 @@ startxref
         finally:
             if os.path.exists(pdf_path):
                 os.unlink(pdf_path)
+
+    def test_flatpak_pip_dependencies_bundle_pypdf(self):
+        """Both root and build_flatpak pip-dependencies.json include python3-pypdf for Flatpak PDF drag-and-drop."""
+        import json
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        for rel_path in ('pip-dependencies.json', os.path.join('build_flatpak', 'pip-dependencies.json')):
+            full_path = os.path.join(repo_root, rel_path)
+            self.assertTrue(os.path.isfile(full_path), f"Missing {full_path}")
+            with open(full_path, 'r', encoding='utf-8') as fh:
+                manifest = json.load(fh)
+            mod_names = [m.get('name') for m in manifest.get('modules', [])]
+            self.assertIn('python3-pypdf', mod_names, f"python3-pypdf missing in {rel_path}")
+
+    def test_drop_unreadable_or_image_only_pdf_shows_friendly_error(self):
+        """Dropping a corrupted/encrypted or image-only PDF shows a clear error instead of failing silently."""
+        errors = []
+        with patch.object(self.window, '_show_error', side_effect=lambda msg, **_kw: errors.append(msg)):
+            bad_pdf = Gio.File.new_for_path('/tmp/corrupted.pdf')
+            with patch.object(bad_pdf, 'load_contents', return_value=(True, b'not-a-valid-pdf', '')):
+                self.window._on_files_dropped(None, [bad_pdf], 0, 0)
+            self.assertEqual(len(errors), 1)
+            self.assertIn('Unable to import dropped file', errors[0])
+
+            errors.clear()
+            scanned_pdf = Gio.File.new_for_path('/tmp/scanned_only.pdf')
+            with patch.object(scanned_pdf, 'load_contents', return_value=(True, b'%PDF-1.4', '')), \
+                 patch('src.window.load_document_chapters', return_value=[]):
+                self.window._on_files_dropped(None, [scanned_pdf], 0, 0)
+            self.assertEqual(len(errors), 1)
+            self.assertIn('No readable text could be extracted', errors[0])
 
 
 if __name__ == '__main__':

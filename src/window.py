@@ -28,12 +28,48 @@ import json
 import shutil
 import re
 import datetime
+import time
 import threading
 
 from .reader import Reader
 from .pipervoice import VoiceManager
 from .demos import DEMOS
 from .paths import get_model_search_paths, get_resource_bundle_path
+from .reading_comfort import (
+    DYSLEXIA_FONT_FAMILY,
+    PAPER_TINTS,
+    SPACING_NORMAL,
+    SPACING_PRESETS,
+    SPACING_RELAXED,
+    SPACING_WIDE,
+    TINT_CREAM,
+    TINT_DEFAULT,
+    TINT_NIGHT,
+    TINT_SAGE,
+    TINT_SEPIA,
+    TINT_SKY,
+    build_reading_comfort_css,
+    compute_focus_horizontal_margin,
+    is_dyslexia_font_available,
+    normalize_paper_tint,
+    normalize_spacing_mode,
+    register_bundled_fonts,
+)
+from .navigation_session import (
+    MAX_LOOP_GAP_SECONDS,
+    MIN_LOOP_GAP_SECONDS,
+    clamp_loop_gap_seconds,
+    clamp_volume,
+    count_words,
+    estimate_speaking_seconds,
+    find_word_timing_at_char_offset,
+    format_active_playback_clock,
+    format_duration_clock,
+    format_idle_stats_label,
+    load_workspace_session,
+    save_workspace_session,
+    snap_buffer_offset_to_word_start,
+)
 from .document_importer import load_document_chapters
 from .wikipedia_importer import (
     fetch_wikipedia_articles,
@@ -44,6 +80,10 @@ from .wikipedia_importer import (
     WikipediaSuggestion,
     WikipediaTrendingTopic,
     fetch_wikipedia_top_25,
+)
+from .web_article_importer import (
+    fetch_web_article,
+    is_generic_web_url,
 )
 
 def _ensure_resources_loaded():
@@ -56,6 +96,7 @@ def _ensure_resources_loaded():
             pass
 
 _ensure_resources_loaded()
+register_bundled_fonts()
 
 import gettext   # Required so that the underscore means translatable
 _ = gettext.gettext
@@ -481,6 +522,46 @@ class HighlightTextView(Gtk.TextView):
         # Intercept clipboard paste to apply tag cleaning and paragraph gap formatting
         self.connect("paste-clipboard", self._on_paste_clipboard)
 
+        # Click-Any-Word live playback jump controller during active narration
+        self._click_press_coords = None
+        click_ctrl = Gtk.GestureClick.new()
+        click_ctrl.set_button(1)
+        click_ctrl.connect("pressed", self._on_word_click_pressed)
+        click_ctrl.connect("released", self._on_word_click_released)
+        self.add_controller(click_ctrl)
+
+    def _on_word_click_pressed(self, _gesture, _n_press, x, y):
+        self._click_press_coords = (float(x), float(y))
+
+    def _on_word_click_released(self, _gesture, n_press, x, y):
+        if n_press != 1:
+            return
+        win = getattr(self, "_window", None)
+        if not win and hasattr(self, "get_root"):
+            win = self.get_root()
+        if not win or not getattr(win, "is_playing", False):
+            return
+        if not hasattr(win, "jump_playback_to_char_offset"):
+            return
+
+        # Allow normal click-drag text selection for copying without jumping
+        if self._click_press_coords is not None:
+            px, py = self._click_press_coords
+            if abs(float(x) - px) + abs(float(y) - py) > 12.0:
+                return
+        buf = self.get_buffer()
+        if buf and buf.get_has_selection():
+            return
+
+        try:
+            bx, by = self.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+            loc_res = self.get_iter_at_location(bx, by)
+            target_iter = loc_res[1] if isinstance(loc_res, tuple) else loc_res
+            if target_iter is not None:
+                win.jump_playback_to_char_offset(int(target_iter.get_offset()))
+        except Exception:
+            pass
+
     def is_auto_remove_tags_enabled(self):
         win = getattr(self, '_window', None)
         if not win and hasattr(self, 'get_root'):
@@ -736,6 +817,20 @@ class ReadAloudWindow(Adw.ApplicationWindow):
     speed_button= Gtk.Template.Child()
     editor_overlay = Gtk.Template.Child()  # Overlay wrapping tab_view
     drop_placeholder = Gtk.Template.Child()# Empty tab drag-and-drop placeholder
+    reading_comfort_button = Gtk.Template.Child() # Header Reading Comfort popover button
+    focus_mode_button = Gtk.Template.Child()      # Header Full-Screen Focus Mode button
+    focus_exit_revealer = Gtk.Template.Child()    # Floating Focus Mode controls revealer
+    focus_floating_pill = Gtk.Template.Child()    # Floating Focus Mode controls container
+    focus_comfort_button = Gtk.Template.Child()   # Floating Focus Mode Reading Comfort button
+    focus_exit_button = Gtk.Template.Child()      # Floating Exit Focus Mode button
+    bottom_area_box = Gtk.Template.Child()        # Bottom playback toolbar container
+    status_timeline_bar = Gtk.Template.Child()    # Status strip with word count, clock, scrub bar, loop & volume
+    restart_from_top_button = Gtk.Template.Child()# Restart from word #1 / clear bookmark button
+    word_stats_label = Gtk.Template.Child()       # Live word count & playback duration clock
+    timeline_scale = Gtk.Template.Child()         # Interactive timeline scrub bar
+    timeline_adjustment = Gtk.Template.Child()    # Adjustment (0.0 .. 1.0) for timeline scrub bar
+    loop_menu_button = Gtk.Template.Child()       # Loop playback & pause gap popover button
+    volume_menu_button = Gtk.Template.Child()     # In-app playback volume popover button
 
     _override_main_text_view = None
     _custom_pitch_chooser = None
@@ -1141,6 +1236,101 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         .tab-nav-btn:disabled {
             opacity: 0.35;
         }
+
+        /* Reading Comfort & Accessibility Controls */
+        .comfort-active-btn,
+        headerbar button.comfort-active-btn,
+        .comfort-active-btn image {
+            color: #f6d32d;
+        }
+        .reading-comfort-popover {
+            padding: 10px 12px;
+        }
+        .comfort-section-heading {
+            font-weight: 700;
+            font-size: 88%;
+            opacity: 0.78;
+        }
+        .comfort-subtitle {
+            font-size: 84%;
+            opacity: 0.72;
+        }
+        .tint-swatch-btn {
+            border-radius: 10px;
+            padding: 6px 8px;
+            border: 1.5px solid alpha(currentColor, 0.18);
+            transition: all 140ms ease-in-out;
+        }
+        .tint-swatch-btn:hover {
+            border-color: alpha(currentColor, 0.42);
+        }
+        .tint-swatch-btn.tint-swatch-selected {
+            border: 2px solid #f6d32d;
+            box-shadow: 0 0 0 2px alpha(#f6d32d, 0.28);
+        }
+        .tint-preview-chip {
+            border-radius: 9999px;
+            padding: 2px 8px;
+            font-weight: 700;
+            font-size: 88%;
+        }
+
+        /* Full-Screen Focus Mode Floating Pill */
+        .focus-exit-pill {
+            background-color: rgba(28, 28, 30, 0.80);
+            color: #f6f5f4;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+            padding: 3px 10px 3px 6px;
+            box-shadow: 0 3px 14px rgba(0, 0, 0, 0.30);
+            opacity: 0.82;
+            transition: opacity 150ms ease-in-out;
+        }
+        .focus-exit-pill:hover {
+            opacity: 1.0;
+        }
+        .focus-exit-pill button,
+        .focus-exit-pill menubutton > button {
+            color: #f6f5f4;
+            font-weight: 600;
+            font-size: 90%;
+            min-height: 28px;
+            border-radius: 9999px;
+        }
+        .focus-exit-pill button:hover,
+        .focus-exit-pill menubutton > button:hover {
+            background-color: rgba(255, 255, 255, 0.14);
+        }
+
+        /* Navigation, Timeline Scrub Bar, Volume & Loop Status Strip */
+        .status-timeline-bar {
+            padding: 2px 4px 0 4px;
+            min-height: 28px;
+        }
+        .status-pill-btn,
+        .status-pill-btn > button {
+            min-width: 28px;
+            min-height: 28px;
+            padding: 0;
+            border-radius: 9999px;
+        }
+        .timeline-scrub-scale {
+            padding: 0 4px;
+            min-height: 22px;
+        }
+        .timeline-scrub-scale trough {
+            min-height: 5px;
+            border-radius: 9999px;
+        }
+        .timeline-scrub-scale highlight {
+            background-color: #f6d32d;
+            border-radius: 9999px;
+        }
+        .timeline-scrub-scale slider {
+            min-width: 13px;
+            min-height: 13px;
+            margin: -4px;
+        }
         """
         css_provider.load_from_string(css_data)
         Gtk.StyleContext.add_provider_for_display(
@@ -1246,9 +1436,98 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self._hardware_acceleration_action.connect("change-state", self._on_hardware_acceleration_change_state)
         self.add_action(self._hardware_acceleration_action)
 
+        # Reading Comfort & Accessibility stateful actions (Offline OpenDyslexic, Spacing, Paper Tints, Focus Mode)
+        self._dyslexia_font = bool(self.default_settings.get("dyslexia_font", False))
+        raw_saved_spacing = self.default_settings.get("reading_spacing")
+        if raw_saved_spacing is None and self._dyslexia_font:
+            self._reading_spacing = SPACING_RELAXED
+            self._spacing_auto_bumped = True
+        else:
+            self._reading_spacing = normalize_spacing_mode(raw_saved_spacing)
+            self._spacing_auto_bumped = False
+        self._paper_tint = normalize_paper_tint(self.default_settings.get("paper_tint", TINT_DEFAULT))
+        self._focus_mode = False
+        self._pre_focus_was_fullscreen = False
+        self._updating_comfort_widgets = False
+        self._comfort_popover_widgets = []
+
+        self._dyslexia_font_action = Gio.SimpleAction.new_stateful(
+            "dyslexia-font",
+            None,
+            GLib.Variant.new_boolean(self._dyslexia_font),
+        )
+        self._dyslexia_font_action.connect("change-state", self._on_dyslexia_font_change_state)
+        self.add_action(self._dyslexia_font_action)
+
+        self._reading_spacing_action = Gio.SimpleAction.new_stateful(
+            "reading-spacing",
+            GLib.VariantType.new("s"),
+            GLib.Variant.new_string(self._reading_spacing),
+        )
+        self._reading_spacing_action.connect("change-state", self._on_reading_spacing_change_state)
+        self.add_action(self._reading_spacing_action)
+
+        self._paper_tint_action = Gio.SimpleAction.new_stateful(
+            "paper-tint",
+            GLib.VariantType.new("s"),
+            GLib.Variant.new_string(self._paper_tint),
+        )
+        self._paper_tint_action.connect("change-state", self._on_paper_tint_change_state)
+        self.add_action(self._paper_tint_action)
+
+        self._focus_mode_action = Gio.SimpleAction.new_stateful(
+            "focus-mode",
+            None,
+            GLib.Variant.new_boolean(False),
+        )
+        self._focus_mode_action.connect("change-state", self._on_focus_mode_change_state)
+        self.add_action(self._focus_mode_action)
+
+        # Navigation & Session Continuity state (In-app Volume, Loop + Pause Gap, Timeline Scrubber, Bookmarks)
+        self._playback_volume = clamp_volume(self.default_settings.get("playback_volume", 1.0), default=1.0)
+        self._playback_muted = bool(self.default_settings.get("playback_muted", False))
+        self._loop_playback = bool(self.default_settings.get("loop_playback", False))
+        self._loop_gap_seconds = clamp_loop_gap_seconds(self.default_settings.get("loop_gap_seconds", 2), default=2)
+        self._loop_countdown_timer_id = None
+        self._loop_gap_remaining = 0
+        self._last_playback_span = None
+        self._last_user_scrub_monotonic = 0.0
+        self._last_seek_exec_monotonic = 0.0
+        self._pending_scrub_fraction = None
+        self._scrub_coalesce_timer_id = None
+        self._last_known_playback_pos = 0.0
+        self._updating_timeline_programmatically = False
+        self._updating_nav_popovers = False
+
+        self._loop_playback_action = Gio.SimpleAction.new_stateful(
+            "loop-playback",
+            None,
+            GLib.Variant.new_boolean(self._loop_playback),
+        )
+        self._loop_playback_action.connect("change-state", self._on_loop_playback_change_state)
+        self.add_action(self._loop_playback_action)
+
+        restart_action = Gio.SimpleAction(name="restart-from-start")
+        restart_action.connect("activate", lambda *_: self.on_restart_from_top_clicked())
+        self.add_action(restart_action)
+
         import_wikipedia_action = Gio.SimpleAction(name="import-wikipedia")
         import_wikipedia_action.connect("activate", self.on_import_wikipedia_action)
         self.add_action(import_wikipedia_action)
+
+        # Import & Export Expansion: general web article URL import + .srt subtitle export toggle
+        import_web_url_action = Gio.SimpleAction(name="import-web-url")
+        import_web_url_action.connect("activate", self.on_import_web_url_action)
+        self.add_action(import_web_url_action)
+
+        self._export_srt_subtitles = bool(self.default_settings.get("export_srt_subtitles", False))
+        self._export_subtitles_action = Gio.SimpleAction.new_stateful(
+            "export-subtitles",
+            None,
+            GLib.Variant.new_boolean(self._export_srt_subtitles),
+        )
+        self._export_subtitles_action.connect("change-state", self._on_export_subtitles_change_state)
+        self.add_action(self._export_subtitles_action)
 
         # Add the action to unwrap / reflow text
         unwrap_text_action = Gio.SimpleAction(name="unwrap-text")
@@ -1369,6 +1648,10 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 self.wiki_button.set_child(wiki_img)
             GLib.idle_add(self.wiki_button.get_style_context().add_class, "header-icon-btn")
         GLib.idle_add(self.save_text_button.get_style_context().add_class, "header-icon-btn")
+        if hasattr(self, 'reading_comfort_button') and self.reading_comfort_button:
+            GLib.idle_add(self.reading_comfort_button.get_style_context().add_class, "header-icon-btn")
+        if hasattr(self, 'focus_mode_button') and self.focus_mode_button:
+            GLib.idle_add(self.focus_mode_button.get_style_context().add_class, "header-icon-btn")
         if hasattr(self, 'demos_button') and self.demos_button:
             GLib.idle_add(self.demos_button.get_style_context().add_class, "header-demos-btn")
         GLib.idle_add(self.lang_chooser.get_first_child().get_style_context().add_class, "flat")
@@ -1386,6 +1669,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 (self.open_button, 29),
                 (getattr(self, 'wiki_button', None), 28),
                 (self.save_text_button, 29),
+                (getattr(self, 'reading_comfort_button', None), 24),
+                (getattr(self, 'focus_mode_button', None), 23),
                 (self.save_button, 27),
                 (getattr(self, 'rewind_button', None), 25),
                 (getattr(self, 'forward_button', None), 25),
@@ -1403,6 +1688,10 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             if hasattr(self, 'wiki_button') and self.wiki_button:
                 self.wiki_button.set_size_request(48, 42)
             self.save_text_button.set_size_request(48, 42)
+            if hasattr(self, 'reading_comfort_button') and self.reading_comfort_button:
+                self.reading_comfort_button.set_size_request(48, 42)
+            if hasattr(self, 'focus_mode_button') and self.focus_mode_button:
+                self.focus_mode_button.set_size_request(48, 42)
             if hasattr(self, 'demos_button') and self.demos_button:
                 self.demos_button.set_size_request(-1, 42)
             if hasattr(self, 'rewind_button') and hasattr(self.rewind_button, 'set_size_request'):
@@ -1423,7 +1712,15 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self._current_highlight_index = None
         self._last_scrolled_line_y = None
 
-        # Setup dynamic text zoom provider globally
+        # Setup dynamic text zoom & reading comfort CSS provider globally
+        self._swatch_css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            self._swatch_css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        self._load_tint_swatch_css()
+
         self.text_zoom_provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(),
@@ -1431,6 +1728,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             Gtk.STYLE_PROVIDER_PRIORITY_USER
         )
         saved_zoom = self.default_settings.get("text_zoom", 130)
+        self._setup_reading_comfort_ui()
         self.set_text_zoom(saved_zoom)
 
         # Wire font zoom controls in tab bar (always visible)
@@ -1495,9 +1793,15 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self.tab_view.connect("page-detached", lambda *_: self._update_tab_nav_buttons())
         self.tab_view.connect("page-reordered", lambda *_: self._update_tab_nav_buttons())
 
-        # Create initial default tab
-        self.create_new_tab(title=_("Untitled Document"))
+        # Create initial default tab (or restore saved workspace session & bookmarks outside test runners)
+        self._setup_navigation_and_session_ui()
+        restored = False
+        if "unittest" not in sys.modules and "pytest" not in sys.modules:
+            restored = self.restore_workspace_session_state()
+        if not restored:
+            self.create_new_tab(title=_("Untitled Document"))
         self._update_seek_buttons_visibility()
+        self._update_word_stats_and_timeline()
 
         # Pre-warm the user's selected voice model shortly after startup (outside test runners)
         if "unittest" not in sys.modules and "pytest" not in sys.modules:
@@ -1564,7 +1868,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             self._prewarm_active_voice()
 
     def _save_settings(self):
-        """Saves settings automatically when the application is closing."""
+        """Saves settings and reading session bookmarks automatically when the application is closing."""
+        self._snapshot_active_bookmark_before_close()
         self._clear_highlight()
         lang_item = self.lang_chooser.get_selected_item() if hasattr(self, 'lang_chooser') and self.lang_chooser else None
         voice_item = self.voice_chooser.get_selected_item() if hasattr(self, 'voice_chooser') and self.voice_chooser else None
@@ -1577,6 +1882,14 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             "text_zoom": getattr(self, "text_zoom_level", 130),
             "auto_remove_tags": self.auto_remove_tags,
             "hardware_acceleration": getattr(self, "hardware_acceleration", "auto"),
+            "dyslexia_font": self.dyslexia_font,
+            "reading_spacing": self.reading_spacing,
+            "paper_tint": self.paper_tint,
+            "playback_volume": round(float(getattr(self, "_playback_volume", 1.0)), 3),
+            "playback_muted": bool(getattr(self, "_playback_muted", False)),
+            "loop_playback": self.loop_playback,
+            "loop_gap_seconds": self.loop_gap_seconds,
+            "export_srt_subtitles": bool(getattr(self, "_export_srt_subtitles", False)),
         }
 
         config_path = os.path.join(GLib.get_user_data_dir(), "settings.json")
@@ -1586,6 +1899,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 json.dump(settings, f)
         except Exception as e:
             print(f"Could not save defaults: {e}")
+
+        if "unittest" not in sys.modules and "pytest" not in sys.modules:
+            self.save_workspace_session_state()
 
     def _do_close(self):
         """Closes the window after saving settings."""
@@ -1654,7 +1970,12 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             return False
 
         if self.is_playing:
-            self.stop_playback()
+            self._snapshot_active_bookmark_before_close()
+            self._preserve_bookmark_on_next_stop = True
+            try:
+                self.stop_playback()
+            finally:
+                self._preserve_bookmark_on_next_stop = False
 
         dialog = Adw.AlertDialog(
             heading=_("Export Audio Before Closing?"),
@@ -2119,14 +2440,16 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         native = Gtk.FileDialog()
 
         filter_all_supported = Gtk.FileFilter()
-        filter_all_supported.set_name(_("Supported Documents (*.txt, *.md, *.pdf, *.epub)"))
+        filter_all_supported.set_name(_("Supported Documents (*.txt, *.md, *.docx, *.pdf, *.epub)"))
         filter_all_supported.add_pattern("*.txt")
         filter_all_supported.add_pattern("*.md")
+        filter_all_supported.add_pattern("*.docx")
         filter_all_supported.add_pattern("*.pdf")
         filter_all_supported.add_pattern("*.epub")
 
         filter_books = Gtk.FileFilter()
-        filter_books.set_name(_("Books & PDF (*.pdf, *.epub)"))
+        filter_books.set_name(_("Books, Word & PDF (*.docx, *.pdf, *.epub)"))
+        filter_books.add_pattern("*.docx")
         filter_books.add_pattern("*.pdf")
         filter_books.add_pattern("*.epub")
 
@@ -2194,7 +2517,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
     ## ================================================================##
     # Tab Management
-    def create_new_tab(self, title=None, text="", file=None):
+    def create_new_tab(self, title=None, text="", file=None, clean_tags=None):
         """Creates a new tab with its own ScrolledWindow and GtkTextView."""
         if not hasattr(self, '_tab_counter') or self._tab_counter is None:
             self._tab_counter = 0
@@ -2223,6 +2546,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         )
         text_view._window = self
         text_view.add_css_class("zoomable-text")
+        self._apply_text_view_comfort(text_view)
 
         # Mouse scroll controller for Ctrl + Mouse Wheel zoom on text box
         scroll_controller = Gtk.EventControllerScroll.new(
@@ -2238,7 +2562,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         )
         buffer.connect("changed", self._on_buffer_changed_for_drop_placeholder)
         if text:
-            initial_text = clean_all_tags(text) if self.auto_remove_tags else text
+            should_clean = self.auto_remove_tags if clean_tags is None else bool(clean_tags)
+            initial_text = clean_all_tags(text) if should_clean else text
             buffer.set_text(ensure_paragraph_gaps(initial_text))
 
         scrolled_window.set_child(text_view)
@@ -2251,11 +2576,13 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         page._is_playing = False
         page._is_paused = False
         page._paused_offset = 0
+        page._bookmarked_offset = 0
         page._highlight_index = None
 
         self.tab_view.set_selected_page(page)
         self._update_drop_placeholder_visibility()
         self._update_tab_nav_buttons()
+        self._update_word_stats_and_timeline()
         text_view.grab_focus()
         return page
 
@@ -2457,6 +2784,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 prev_page._is_playing = True
                 prev_page._is_paused = True
                 prev_page._paused_offset = char_offset
+                prev_page._bookmarked_offset = char_offset
                 prev_page._highlight_index = getattr(self, '_current_highlight_index', None)
 
                 # Set pause_resume_mark on prev_page's buffer without clearing word highlight
@@ -2533,6 +2861,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self._update_drop_placeholder_visibility()
         self._scroll_tab_bar_to_selected_tab()
         self._update_tab_nav_buttons()
+        self._update_word_stats_and_timeline()
 
     def _get_text_view_for_page(self, page):
         """Helper to get GtkTextView from an AdwTabPage."""
@@ -2544,16 +2873,16 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         return sw.get_child()
 
     def _on_buffer_changed_for_drop_placeholder(self, buffer):
-        """Update the drop placeholder visibility when the buffer text changes."""
+        """Update the drop placeholder visibility and word count when the buffer text changes."""
         placeholder = getattr(self, 'drop_placeholder', None)
-        if not isinstance(placeholder, Gtk.Widget):
-            return
         cur_page = self.tab_view.get_selected_page() if hasattr(self, 'tab_view') and hasattr(self.tab_view, 'get_selected_page') else None
         if cur_page:
             tv = self._get_text_view_for_page(cur_page)
             if tv and tv.get_buffer() == buffer:
                 has_text = buffer.get_char_count() > 0
-                placeholder.set_visible(not has_text)
+                if isinstance(placeholder, Gtk.Widget):
+                    placeholder.set_visible(not has_text)
+                self._update_word_stats_and_timeline()
 
     def _update_drop_placeholder_visibility(self):
         """Show the drag and drop explanation if the active tab has no text; hide if text is present."""
@@ -2604,14 +2933,14 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         return normalized
 
     def _alert_incompatible_files(self, invalid_files=None):
-        """Alerts the user that ReadAloud is compatible with TXT, MD, PDF, and EPUB files."""
+        """Alerts the user that ReadAloud is compatible with TXT, MD, DOCX, PDF, and EPUB files."""
         heading = _("Incompatible File Format")
-        body = _("ReadAloud is compatible with TXT, MD, PDF, and EPUB files.")
+        body = _("ReadAloud is compatible with TXT, MD, DOCX, PDF, and EPUB files.")
         if invalid_files:
             file_list_str = ", ".join(f"'{name}'" for name in invalid_files[:3])
             if len(invalid_files) > 3:
                 file_list_str += f" and {len(invalid_files) - 3} more"
-            body += f"\n\n{_('The following file(s) cannot be imported')}: {file_list_str}\n{_('Please drop files with .txt, .md, .pdf, or .epub extensions.')}"
+            body += f"\n\n{_('The following file(s) cannot be imported')}: {file_list_str}\n{_('Please drop files with .txt, .md, .docx, .pdf, or .epub extensions.')}"
 
         dialog = Adw.AlertDialog(
             heading=heading,
@@ -2637,8 +2966,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         if not files:
             return False
 
-        # Validate file extensions: TXT, MD, PDF, and EPUB allowed
-        SUPPORTED_EXTS = ('.txt', '.md', '.pdf', '.epub')
+        # Validate file extensions: TXT, MD, DOCX, PDF, and EPUB allowed
+        SUPPORTED_EXTS = ('.txt', '.md', '.pdf', '.epub', '.docx')
         invalid_files = []
         for f in files:
             name = f.get_basename() or ""
@@ -2652,20 +2981,35 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         # Load file contents and extract chapters
         loaded_items = []
+        load_errors = []
+        empty_files = []
         for f in files:
-            name = f.get_basename() or ""
+            name = f.get_basename() or _("Document")
             try:
-                success, contents, _ = f.load_contents(None)
+                success, contents, _etag = f.load_contents(None)
                 if not success:
+                    load_errors.append(f"{name}: {_('Unable to read file contents.')}")
                     continue
                 chapters = load_document_chapters(f, filename=name, raw_bytes=contents)
+                added_for_file = 0
                 for ch_title, ch_text in chapters:
                     if ch_text.strip():
                         loaded_items.append((ch_title, ch_text, f))
+                        added_for_file += 1
+                if added_for_file == 0:
+                    empty_files.append(name)
             except Exception as e:
                 print(f"Error loading dropped file {name}: {e}")
+                load_errors.append(f"{name}: {e}")
 
         if not loaded_items:
+            if load_errors:
+                self._show_error(f"{_('Unable to import dropped file')} — {load_errors[0]}")
+            elif empty_files:
+                self._show_error(
+                    f"{_('No readable text could be extracted from')} '{empty_files[0]}'. "
+                    f"{_('If this is a scanned image-only PDF, OCR text recognition is required first.')}"
+                )
             return True
 
         # Check if the currently active tab already contains text
@@ -2719,8 +3063,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         box.append(btn_select_all)
         for chk in chk_list:
-            chk.set_active(False)
+            chk.set_active(True)
             box.append(chk)
+        update_select_all_label()
 
         return box, {
             "round": chk_round,
@@ -2829,12 +3174,12 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             cur_page.set_tooltip(first_title)
             cur_page._file = first_file
 
-            # Remaining items create new tabs
+            # Remaining items create new tabs (preserving user's explicit checkbox selection)
             for title, t, f in norm_items[1:]:
-                self.create_new_tab(title=title, text=t, file=f)
+                self.create_new_tab(title=title, text=t, file=f, clean_tags=False)
         else:
             for title, t, f in norm_items:
-                self.create_new_tab(title=title, text=t, file=f)
+                self.create_new_tab(title=title, text=t, file=f, clean_tags=False)
 
         self._update_drop_placeholder_visibility()
 
@@ -2909,7 +3254,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 tv.grab_focus()
         elif response == "new_tabs":
             for title, t, f in norm_items:
-                self.create_new_tab(title=title, text=t, file=f)
+                self.create_new_tab(title=title, text=t, file=f, clean_tags=(False if check_map else None))
         elif response == "all_in_one":
             combined_text = "\n\n".join(txt_val for t_val, txt_val, f_val in norm_items)
             distinct_files = list(set(f_val.get_basename() for t_val, txt_val, f_val in norm_items if f_val and hasattr(f_val, 'get_basename')))
@@ -2920,7 +3265,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             else:
                 title = f"{norm_items[0][0]} + {len(norm_items) - 1} more"
             first_file = norm_items[0][2] if norm_items else None
-            self.create_new_tab(title=title, text=combined_text, file=first_file)
+            self.create_new_tab(title=title, text=combined_text, file=first_file, clean_tags=(False if check_map else None))
 
     def _on_close_current_tab_action(self, *args):
         """Closes the currently active tab."""
@@ -3083,6 +3428,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         wav_filter.add_mime_type("audio/wav")
         filters.append(wav_filter)
 
+        srt_filter = Gtk.FileFilter()
+        srt_filter.set_name(_("SubRip Subtitles Only — Time-Synced Captions (*.srt)"))
+        srt_filter.add_pattern("*.srt")
+        filters.append(srt_filter)
+
         native.set_filters(filters)
         native.set_default_filter(mp3_filter)
 
@@ -3162,11 +3512,24 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             dialog.set_response_appearance("current", Adw.ResponseAppearance.DEFAULT)
             dialog.set_response_appearance("all", Adw.ResponseAppearance.SUGGESTED)
 
+            srt_check = Gtk.CheckButton(label=_("Also save time-synced subtitles (.srt)"))
+            srt_check.set_active(self.export_srt_subtitles)
+            srt_check.set_halign(Gtk.Align.CENTER)
+            srt_check.set_tooltip_text(_("Writes a matching .srt caption file next to each exported MP3/WAV"))
+            dialog.set_extra_child(srt_check)
+            dialog._srt_check = srt_check
+
             def on_choose(dlg, result):
                 try:
                     choice = dlg.choose_finish(result)
                 except Exception:
                     return
+
+                if choice in ("current", "all"):
+                    try:
+                        self.set_export_srt_subtitles(bool(srt_check.get_active()))
+                    except Exception:
+                        pass
 
                 if choice == "current":
                     self._save_single_audio_dialog()
@@ -3203,6 +3566,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         wav_filter.add_pattern("*.wav")
         wav_filter.add_mime_type("audio/wav")
         filters.append(wav_filter)
+
+        srt_filter = Gtk.FileFilter()
+        srt_filter.set_name(_("SubRip Subtitles Only — Time-Synced Captions (*.srt)"))
+        srt_filter.add_pattern("*.srt")
+        filters.append(srt_filter)
 
         native.set_filters(filters)
         native.set_default_filter(mp3_filter)
@@ -3546,7 +3914,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         search_vbox.set_hexpand(True)
 
         entry = Gtk.Entry()
-        entry.set_placeholder_text(_("Search Wikipedia or enter article URL…"))
+        entry.set_placeholder_text(_("Search Wikipedia or paste any web article URL…"))
         entry.set_hexpand(True)
         search_vbox.append(entry)
 
@@ -3743,6 +4111,19 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         def on_related_toggled(chk):
             limit_box.set_sensitive(chk.get_active())
         chk_related.connect("toggled", on_related_toggled)
+
+        web_url_btn = Gtk.Button(label=_("Import Web Article URL…"))
+        web_url_btn.add_css_class("pill")
+        web_url_btn.set_halign(Gtk.Align.CENTER)
+        web_url_btn.set_tooltip_text(_("Import any news, blog, or documentation page (Ctrl+Shift+U)"))
+
+        def on_web_url_btn_clicked(_btn):
+            typed = entry.get_text().strip()
+            dialog.force_close()
+            self.on_import_web_url_action(prefill=typed if is_generic_web_url(typed) else "")
+
+        web_url_btn.connect("clicked", on_web_url_btn_clicked)
+        left_col.append(web_url_btn)
 
         # Donation Callout Card
         donate_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -4100,7 +4481,12 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         return dialog
 
     def _start_wikipedia_import(self, topic_text, fetch_related, max_related):
-        """Fetches Wikipedia article(s) in a background thread, strips all tags, and loads into tabs."""
+        """Fetches Wikipedia article(s) in a background thread, strips all tags, and loads into tabs.
+
+        Non-Wikipedia http(s) URLs are automatically routed to the general web article extractor.
+        """
+        if is_generic_web_url(topic_text):
+            return self._start_web_article_import(topic_text)
         clean_topic = topic_text.split("/wiki/")[-1].split("#")[0].replace("_", " ") if "/wiki/" in topic_text else topic_text
         progress_dialog = Adw.AlertDialog(
             heading=_("Importing from Wikipedia"),
@@ -4185,6 +4571,137 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         return thread
+
+    # ================================================================ #
+    # General Web Article URL Import (Reader View)
+    def on_import_web_url_action(self, *args, prefill=""):
+        """Prompts for any web article URL and imports its readable prose into a tab."""
+        self.set_auto_remove_tags(True)
+        dialog = Adw.AlertDialog(
+            heading=_("Import Web Article"),
+            body=_("Paste the address of any news story, blog post, or documentation page. "
+                   "ReadAloud removes menus, adverts, cookie banners, and comments so only the article is read aloud:"),
+        )
+        entry = Gtk.Entry()
+        entry.set_placeholder_text(_("https://example.com/article"))
+        entry.set_hexpand(True)
+        entry.set_input_purpose(Gtk.InputPurpose.URL)
+        entry.set_margin_start(12)
+        entry.set_margin_end(12)
+        if isinstance(prefill, str) and prefill:
+            entry.set_text(prefill)
+        dialog.set_extra_child(entry)
+
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("import", _("Import"))
+        dialog.set_response_appearance("import", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("import")
+        dialog.set_close_response("cancel")
+        dialog._entry = entry
+
+        def on_entry_activate(*_a):
+            if entry.get_text().strip():
+                dialog.emit("response", "import")
+                dialog.force_close()
+
+        entry.connect("activate", on_entry_activate)
+
+        def on_response(_dlg, response):
+            if response == "import":
+                url_text = entry.get_text().strip()
+                if url_text:
+                    self._start_web_article_import(url_text)
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+        entry.grab_focus()
+        self._last_web_url_dialog = dialog
+        return dialog
+
+    def _start_web_article_import(self, url_text):
+        """Fetches a general web article in a background thread and loads its prose into a tab."""
+        progress_dialog = Adw.AlertDialog(
+            heading=_("Importing Web Article"),
+            body=_("Connecting to '{url}'…").format(url=url_text),
+        )
+        spinner = Gtk.Spinner()
+        spinner.set_size_request(32, 32)
+        spinner.start()
+        progress_dialog.set_extra_child(spinner)
+        progress_dialog.add_response("cancel", _("Cancel"))
+        progress_dialog.set_close_response("cancel")
+
+        state = {"cancelled": False, "programmatic": False}
+
+        def on_progress_response(_dlg, _resp):
+            if not state["programmatic"]:
+                state["cancelled"] = True
+
+        progress_dialog.connect("response", on_progress_response)
+        progress_dialog.present(self)
+
+        def close_progress():
+            state["programmatic"] = True
+            try:
+                progress_dialog.force_close()
+            except Exception:
+                pass
+
+        def worker():
+            try:
+                def progress_cb(msg, _cur, _tot):
+                    if not state["cancelled"]:
+                        GLib.idle_add(progress_dialog.set_body, msg)
+
+                article = fetch_web_article(
+                    url_text,
+                    progress_callback=progress_cb,
+                    is_cancelled=lambda: state["cancelled"],
+                )
+
+                def on_success():
+                    if state["cancelled"]:
+                        return False
+                    close_progress()
+                    self._populate_wikipedia_tabs([article])
+                    return False
+
+                GLib.idle_add(on_success)
+            except Exception as err:
+                err_msg = str(err)
+
+                def on_error():
+                    if state["cancelled"]:
+                        return False
+                    close_progress()
+                    self._show_error(f"{_('Unable to import web article')}: {err_msg}")
+                    return False
+
+                GLib.idle_add(on_error)
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        return thread
+
+    # ================================================================ #
+    # .srt Subtitle Export Preference
+    @property
+    def export_srt_subtitles(self) -> bool:
+        return bool(getattr(self, "_export_srt_subtitles", False))
+
+    def set_export_srt_subtitles(self, enabled: bool):
+        """Enables/disables writing a matching .srt subtitle file alongside exported MP3/WAV audio."""
+        active = bool(enabled)
+        self._export_srt_subtitles = active
+        action = getattr(self, "_export_subtitles_action", None)
+        if action is not None:
+            action.set_state(GLib.Variant.new_boolean(active))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["export_srt_subtitles"] = active
+
+    def _on_export_subtitles_change_state(self, action, value):
+        active = bool(value.get_boolean()) if value is not None else not self.export_srt_subtitles
+        self.set_export_srt_subtitles(active)
 
     def _populate_wikipedia_tabs(self, articles):
         """Populates tabs with scraped Wikipedia articles, stripping all tags."""
@@ -4450,12 +4967,14 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         """Called when user changes speed choice in dropdown."""
         if hasattr(self, 'adjustment_2') and isinstance(self.adjustment_2, Gtk.Adjustment):
             self.adjustment_2.set_value(self._get_current_speed())
+        self._update_word_stats_and_timeline()
 
     # Defines what happens when speed is changed
     def on_adjustment_value_changed(self, adjustment):
         value = adjustment.get_value()
         if hasattr(self, 'label_2') and self.label_2:
             self.label_2.set_text(f"× {value:.1f}")
+        self._update_word_stats_and_timeline()
 
     # The content of the text file is opened asynchronously so as not to block the application
     def open_file(self, file):
@@ -4477,7 +4996,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         filename = file.get_basename() or ""
         file_stem, ext = os.path.splitext(filename.lower())
 
-        if ext in ('.pdf', '.epub'):
+        if ext in ('.pdf', '.epub', '.docx'):
             try:
                 chapters = load_document_chapters(file, filename=filename, raw_bytes=contents[1])
             except Exception as e:
@@ -4712,6 +5231,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
                 # Record paused text position using a TextMark so text edits or shifts are tracked
                 char_offset = self._get_current_playback_char_offset()
+                if cur_page:
+                    cur_page._paused_offset = char_offset
+                    cur_page._bookmarked_offset = char_offset
                 buffer = self.main_text_view.get_buffer()
                 total_chars = buffer.get_char_count()
                 clamped_offset = max(0, min(char_offset, total_chars))
@@ -4723,6 +5245,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                     buffer.create_mark("pause_resume_mark", iter_at_pause, left_gravity=False)
                 buffer.place_cursor(iter_at_pause)
 
+                self._update_word_stats_and_timeline()
                 self._notify_bubble_playback_state()
 
     def _get_current_playback_char_offset(self):
@@ -4811,7 +5334,17 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
     def start_playback(self, button, text, engine, lang_code, selected_voice, pitch, speed, start_char_offset=0):
         """Starts playback and updates UI"""
+        self._cancel_loop_countdown()
         if not self.is_playing:
+            self._last_playback_span = {
+                "text": text,
+                "start_char_offset": int(start_char_offset or 0),
+                "had_selection": bool(
+                    self.main_text_view
+                    and self.main_text_view.get_buffer()
+                    and self.main_text_view.get_buffer().get_has_selection()
+                ),
+            }
             # Lock text view so user edits do not shift character offsets during playback
             if hasattr(self, 'main_text_view') and self.main_text_view:
                 self.main_text_view.set_editable(False)
@@ -4834,11 +5367,19 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 and getattr(cached_reader, 'lang_code', None) == lang
             )
 
-            if has_matching_audio and hasattr(cached_reader, 'play_cached_audio') and cached_reader.play_cached_audio():
-                self.reader = cached_reader
-                self.reader.window = self
+            if has_matching_audio and hasattr(cached_reader, 'play_cached_audio'):
+                if hasattr(cached_reader, 'set_volume'):
+                    cached_reader.set_volume(self.playback_volume)
+                if cached_reader.play_cached_audio():
+                    self.reader = cached_reader
+                    self.reader.window = self
+                else:
+                    self.reader = Reader(text, engine, lang, selected_voice, pitch, speed, window=self, start_char_offset=start_char_offset)
             else:
                 self.reader = Reader(text, engine, lang, selected_voice, pitch, speed, window=self, start_char_offset=start_char_offset)
+
+            if hasattr(self.reader, 'set_volume'):
+                self.reader.set_volume(self.playback_volume)
 
             if current_page:
                 current_page._reader = self.reader
@@ -4847,6 +5388,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
             self.is_playing = True
             self.is_paused = False
+            self._last_known_playback_pos = 0.0
+            self._last_user_scrub_monotonic = 0.0
             self._current_highlight_index = None
             if self._highlight_timeout_id is None:
                 self._highlight_timeout_id = GLib.timeout_add(30, self._update_highlight)
@@ -4857,20 +5400,27 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             self._set_button_icon(self.pause_button, "media-playback-pause-symbolic", 25)
             self.pause_button.set_tooltip_text(_("Pause"))
             self._update_seek_buttons_visibility()
+            self._update_word_stats_and_timeline()
             self._notify_bubble_playback_state()
 
-    def stop_playback(self, button=None):
+    def stop_playback(self, button=None, preserve_bookmark: bool = False):
         """Stops playback and updates UI"""
+        preserve_bookmark = bool(preserve_bookmark or getattr(self, "_preserve_bookmark_on_next_stop", False))
+        self._cancel_loop_countdown()
+        self._cancel_pending_timeline_scrub()
+        self._last_known_playback_pos = 0.0
+        self._last_user_scrub_monotonic = 0.0
         if button is None:
             button = self.read_button
 
         # Re-enable text editing
         if hasattr(self, 'main_text_view') and self.main_text_view:
             self.main_text_view.set_editable(True)
-            buffer = self.main_text_view.get_buffer()
-            mark = buffer.get_mark("pause_resume_mark")
-            if mark:
-                buffer.delete_mark(mark)
+            if not preserve_bookmark:
+                buffer = self.main_text_view.get_buffer()
+                mark = buffer.get_mark("pause_resume_mark")
+                if mark:
+                    buffer.delete_mark(mark)
 
         self._clear_highlight()
         if hasattr(self, 'reader') and self.reader:
@@ -4882,12 +5432,16 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             cur_page._is_playing = False
             cur_page._is_paused = False
             cur_page._highlight_index = None
+            if not preserve_bookmark:
+                cur_page._paused_offset = 0
+                cur_page._bookmarked_offset = 0
         self._set_button_icon(button, "media-playback-start-symbolic", 25)
         button.set_tooltip_text(_("Read Text"))
         self.pause_button.set_sensitive(False)
         self._set_button_icon(self.pause_button, "media-playback-pause-symbolic", 25)
         self.pause_button.set_tooltip_text(_("Pause"))
         self._update_seek_buttons_visibility()
+        self._update_word_stats_and_timeline()
         self._notify_bubble_playback_state()
 
     def rewind_15s(self, button=None):
@@ -4973,7 +5527,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
-    def _update_highlight(self, force: bool = False):
+    def _update_highlight(self, force: bool = False, override_pos: float | None = None):
         """Timer callback that checks playback position and updates the highlighted word."""
         if not self.is_playing:
             self._clear_highlight()
@@ -4982,12 +5536,17 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         if self.is_paused and not force:
             return True
 
-        if not hasattr(self, 'reader') or not self.reader or not hasattr(self.reader, 'get_playback_position'):
-            return True
+        if override_pos is not None:
+            pos = float(override_pos)
+        else:
+            if not hasattr(self, 'reader') or not self.reader or not hasattr(self.reader, 'get_playback_position'):
+                return True
+            pos = self.reader.get_playback_position()
 
-        pos = self.reader.get_playback_position()
         if not isinstance(pos, (int, float)) or pos < 0:
             return True
+
+        self._last_known_playback_pos = float(pos)
 
         word_timings = getattr(self.reader, 'word_timings', None)
         if not word_timings:
@@ -5023,6 +5582,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             w = word_timings[active_idx]
             self._highlight_word(w['start_char'], w['end_char'], force_scroll=force)
 
+        self._update_word_stats_and_timeline(current_pos=pos)
         return True
 
     def _highlight_word(self, start_char, end_char, force_scroll=False):
@@ -5139,12 +5699,1510 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         return True
 
     def set_text_zoom(self, percentage: int):
-        """Applies dynamic font scale to the text view only (between 70% and 1000%)"""
+        """Applies dynamic font scale and reading comfort rules to the text view (between 70% and 1000%)."""
         self.text_zoom_level = max(70, min(int(percentage), 1000))
-        css = f".zoomable-text text, .zoomable-text {{ font-size: {self.text_zoom_level}%; }}".encode("utf-8")
-        self.text_zoom_provider.load_from_data(css)
+        self._apply_reading_comfort()
         if hasattr(self, 'font_zoom_label') and self.font_zoom_label:
             self.font_zoom_label.set_label(f"{self.text_zoom_level}%")
+
+    # =========================================================================
+    # Accessibility & Reading Comfort (Offline Dyslexia Font, Spacing, Paper Tints, Focus Mode)
+    # =========================================================================
+
+    @property
+    def dyslexia_font(self) -> bool:
+        if hasattr(self, "_dyslexia_font_action") and self._dyslexia_font_action:
+            state = self._dyslexia_font_action.get_state()
+            if state is not None:
+                return bool(state.get_boolean())
+        return bool(getattr(self, "_dyslexia_font", False))
+
+    @dyslexia_font.setter
+    def dyslexia_font(self, enabled: bool):
+        self.set_dyslexia_font(enabled)
+
+    @property
+    def reading_spacing(self) -> str:
+        if hasattr(self, "_reading_spacing_action") and self._reading_spacing_action:
+            state = self._reading_spacing_action.get_state()
+            if state is not None:
+                return normalize_spacing_mode(state.get_string())
+        return normalize_spacing_mode(getattr(self, "_reading_spacing", SPACING_NORMAL))
+
+    @reading_spacing.setter
+    def reading_spacing(self, mode: str):
+        self.set_reading_spacing(mode)
+
+    @property
+    def paper_tint(self) -> str:
+        if hasattr(self, "_paper_tint_action") and self._paper_tint_action:
+            state = self._paper_tint_action.get_state()
+            if state is not None:
+                return normalize_paper_tint(state.get_string())
+        return normalize_paper_tint(getattr(self, "_paper_tint", TINT_DEFAULT))
+
+    @paper_tint.setter
+    def paper_tint(self, tint: str):
+        self.set_paper_tint(tint)
+
+    @property
+    def focus_mode(self) -> bool:
+        if hasattr(self, "_focus_mode_action") and self._focus_mode_action:
+            state = self._focus_mode_action.get_state()
+            if state is not None:
+                return bool(state.get_boolean())
+        return bool(getattr(self, "_focus_mode", False))
+
+    @focus_mode.setter
+    def focus_mode(self, enabled: bool):
+        self.set_focus_mode(enabled)
+
+    def _load_tint_swatch_css(self):
+        """Loads static color chip rules for the 6 low-glare paper tint swatches."""
+        provider = getattr(self, "_swatch_css_provider", None)
+        if not provider:
+            return
+        chunks = []
+        for tint_id, meta in PAPER_TINTS.items():
+            sbg = meta.get("swatch_bg") or "#F6F5F4"
+            sfg = meta.get("swatch_fg") or "#241F31"
+            sborder = meta.get("swatch_border") or "#9A9996"
+            chunks.append(
+                f".tint-chip-{tint_id} {{ background-color: {sbg}; color: {sfg}; border: 1px solid {sborder}; }}"
+            )
+        provider.load_from_string("\n".join(chunks))
+
+    def _setup_reading_comfort_ui(self):
+        """Attaches Reading Comfort popovers, template CSS classes, and Focus Mode event handlers."""
+        # Explicitly attach CSS classes in Python because PyGObject @Gtk.Template drops <style> tags on bound children
+        if hasattr(self, "editor_overlay") and isinstance(self.editor_overlay, Gtk.Widget):
+            self.editor_overlay.add_css_class("reading-surface")
+        if hasattr(self, "drop_placeholder") and isinstance(self.drop_placeholder, Gtk.Widget):
+            self.drop_placeholder.add_css_class("drag-drop-card")
+        if hasattr(self, "bottom_area_box") and isinstance(self.bottom_area_box, Gtk.Widget):
+            self.bottom_area_box.add_css_class("focus-bottom-area")
+        if hasattr(self, "focus_floating_pill") and isinstance(self.focus_floating_pill, Gtk.Widget):
+            self.focus_floating_pill.add_css_class("focus-exit-pill")
+        if hasattr(self, "focus_comfort_button") and isinstance(self.focus_comfort_button, Gtk.Widget):
+            self.focus_comfort_button.add_css_class("flat")
+            self.focus_comfort_button.add_css_class("circular")
+        if hasattr(self, "focus_exit_button") and isinstance(self.focus_exit_button, Gtk.Widget):
+            self.focus_exit_button.add_css_class("flat")
+
+        if hasattr(self, "reading_comfort_button") and self.reading_comfort_button:
+            self.reading_comfort_button.set_popover(self._create_reading_comfort_popover(in_focus_pill=False))
+        if hasattr(self, "focus_comfort_button") and self.focus_comfort_button:
+            self.focus_comfort_button.set_popover(self._create_reading_comfort_popover(in_focus_pill=True))
+        if hasattr(self, "focus_exit_button") and self.focus_exit_button:
+            self.focus_exit_button.connect("clicked", lambda *_: self.set_focus_mode(False))
+        if hasattr(self, "focus_exit_revealer") and self.focus_exit_revealer:
+            self.focus_exit_revealer.set_can_target(False)
+
+        self.connect("notify::default-width", self._on_window_geometry_changed)
+        self.connect("notify::maximized", self._on_window_geometry_changed)
+        self.connect("notify::fullscreened", self._on_window_fullscreened_changed)
+        self._sync_comfort_popover_widgets()
+
+    def _create_reading_comfort_popover(self, in_focus_pill: bool = False) -> Gtk.Popover:
+        """Creates an interactive popover for Dyslexia font, reading spacing, low-glare paper tints, and Focus Mode."""
+        popover = Gtk.Popover()
+        popover.set_autohide(True)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.add_css_class("reading-comfort-popover")
+        root.set_size_request(316, -1)
+
+        # 1. Dyslexia Font Toggle Row
+        dys_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        dys_text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        dys_text_box.set_hexpand(True)
+        dys_title = Gtk.Label(label=_("Dyslexia-Friendly Font"), xalign=0.0)
+        dys_title.add_css_class("heading")
+        dys_sub = Gtk.Label(
+            label=_("Offline OpenDyslexic typeface & letter spacing"),
+            xalign=0.0,
+            wrap=True,
+        )
+        dys_sub.add_css_class("comfort-subtitle")
+        dys_text_box.append(dys_title)
+        dys_text_box.append(dys_sub)
+
+        dys_switch = Gtk.Switch()
+        dys_switch.set_valign(Gtk.Align.CENTER)
+        dys_switch.set_active(self.dyslexia_font)
+        dys_switch.set_tooltip_text(_("Toggle OpenDyslexic Font (Ctrl+Shift+D)"))
+        dys_switch.connect("notify::active", self._on_popover_dyslexia_switch_toggled)
+
+        dys_row.append(dys_text_box)
+        dys_row.append(dys_switch)
+        root.append(dys_row)
+
+        root.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        # 2. Line & Letter Spacing Segmented Selector
+        sp_label = Gtk.Label(label=_("Line & Letter Spacing"), xalign=0.0)
+        sp_label.add_css_class("comfort-section-heading")
+        root.append(sp_label)
+
+        sp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        sp_box.add_css_class("linked")
+        sp_box.set_homogeneous(True)
+        spacing_buttons = {}
+        for mode_id, label_txt in (
+            (SPACING_NORMAL, _("Standard")),
+            (SPACING_RELAXED, _("Relaxed")),
+            (SPACING_WIDE, _("Wide")),
+        ):
+            btn = Gtk.ToggleButton(label=label_txt)
+            btn.set_active(self.reading_spacing == mode_id)
+            btn.connect("toggled", self._on_popover_spacing_btn_toggled, mode_id)
+            sp_box.append(btn)
+            spacing_buttons[mode_id] = btn
+        root.append(sp_box)
+
+        root.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        # 3. Low-Glare Paper Tints 2-column Swatch Grid
+        tint_label = Gtk.Label(label=_("Low-Glare Paper Tint"), xalign=0.0)
+        tint_label.add_css_class("comfort-section-heading")
+        root.append(tint_label)
+
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+        tint_buttons = {}
+        for idx, (tint_id, meta) in enumerate(PAPER_TINTS.items()):
+            swatch_btn = Gtk.Button()
+            swatch_btn.add_css_class("flat")
+            swatch_btn.add_css_class("tint-swatch-btn")
+            if self.paper_tint == tint_id:
+                swatch_btn.add_css_class("tint-swatch-selected")
+            swatch_btn.set_tooltip_text(str(meta.get("subtitle") or meta.get("label") or tint_id))
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            chip = Gtk.Label(label="Aa")
+            chip.add_css_class("tint-preview-chip")
+            chip.add_css_class(f"tint-chip-{tint_id}")
+            name_lbl = Gtk.Label(label=_(str(meta.get("label") or tint_id)), xalign=0.0)
+            name_lbl.set_hexpand(True)
+            inner.append(chip)
+            inner.append(name_lbl)
+            swatch_btn.set_child(inner)
+            swatch_btn.connect("clicked", self._on_popover_tint_clicked, tint_id)
+
+            grid.attach(swatch_btn, idx % 2, idx // 2, 1, 1)
+            tint_buttons[tint_id] = swatch_btn
+        root.append(grid)
+
+        root.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        # 4. Bottom Action Row: Focus Mode + Reset Defaults
+        bottom_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        focus_btn = Gtk.Button(
+            label=_("Exit Focus Mode") if in_focus_pill else _("Full-Screen Focus Mode")
+        )
+        focus_btn.set_hexpand(True)
+        focus_btn.set_tooltip_text(_("Distraction-free full-screen reading (Ctrl+Shift+F)"))
+        focus_btn.connect(
+            "clicked",
+            lambda *_: (popover.popdown(), self.toggle_focus_mode()),
+        )
+
+        reset_btn = Gtk.Button(label=_("Reset"))
+        reset_btn.add_css_class("flat")
+        reset_btn.set_tooltip_text(_("Reset font, spacing, and paper tint to defaults"))
+        reset_btn.connect("clicked", lambda *_: self.reset_reading_comfort())
+
+        bottom_row.append(focus_btn)
+        bottom_row.append(reset_btn)
+        root.append(bottom_row)
+
+        popover.set_child(root)
+
+        if not hasattr(self, "_comfort_popover_widgets") or self._comfort_popover_widgets is None:
+            self._comfort_popover_widgets = []
+        self._comfort_popover_widgets.append({
+            "popover": popover,
+            "dyslexia_switch": dys_switch,
+            "spacing_buttons": spacing_buttons,
+            "tint_buttons": tint_buttons,
+            "focus_button": focus_btn,
+            "in_focus_pill": in_focus_pill,
+        })
+        return popover
+
+    def _on_popover_dyslexia_switch_toggled(self, switch, _pspec):
+        if getattr(self, "_updating_comfort_widgets", False):
+            return
+        self.set_dyslexia_font(switch.get_active())
+
+    def _on_popover_spacing_btn_toggled(self, btn, mode_id: str):
+        if getattr(self, "_updating_comfort_widgets", False):
+            return
+        if not btn.get_active():
+            # Keep active toggle latched when user clicks the already-selected spacing mode
+            if self.reading_spacing == mode_id:
+                self._updating_comfort_widgets = True
+                try:
+                    btn.set_active(True)
+                finally:
+                    self._updating_comfort_widgets = False
+            return
+        self._spacing_auto_bumped = False
+        self.set_reading_spacing(mode_id)
+
+    def _on_popover_tint_clicked(self, _btn, tint_id: str):
+        if getattr(self, "_updating_comfort_widgets", False):
+            return
+        self.set_paper_tint(tint_id)
+
+    def _sync_comfort_popover_widgets(self):
+        """Synchronizes all Reading Comfort popovers and header button indicator styling."""
+        self._updating_comfort_widgets = True
+        try:
+            dys = self.dyslexia_font
+            sp = self.reading_spacing
+            tint = self.paper_tint
+            foc = self.focus_mode
+
+            for entry in getattr(self, "_comfort_popover_widgets", []) or []:
+                sw = entry.get("dyslexia_switch")
+                if sw and sw.get_active() != dys:
+                    sw.set_active(dys)
+                for m_id, s_btn in (entry.get("spacing_buttons") or {}).items():
+                    if s_btn.get_active() != (m_id == sp):
+                        s_btn.set_active(m_id == sp)
+                for t_id, t_btn in (entry.get("tint_buttons") or {}).items():
+                    if t_id == tint:
+                        t_btn.add_css_class("tint-swatch-selected")
+                    else:
+                        t_btn.remove_css_class("tint-swatch-selected")
+                f_btn = entry.get("focus_button")
+                if f_btn:
+                    f_btn.set_label(_("Exit Focus Mode") if foc else _("Full-Screen Focus Mode"))
+
+            is_customized = dys or (sp != SPACING_NORMAL) or (tint != TINT_DEFAULT)
+            for btn_attr in ("reading_comfort_button", "focus_comfort_button"):
+                btn = getattr(self, btn_attr, None)
+                if btn and hasattr(btn, "add_css_class"):
+                    if is_customized:
+                        btn.add_css_class("comfort-active-btn")
+                    else:
+                        btn.remove_css_class("comfort-active-btn")
+        finally:
+            self._updating_comfort_widgets = False
+
+    def _iter_all_text_views(self):
+        """Yields all HighlightTextView / GtkTextView widgets across open tabs."""
+        yielded = set()
+        if hasattr(self, "tab_view") and self.tab_view and hasattr(self.tab_view, "get_n_pages"):
+            try:
+                n_pages = self.tab_view.get_n_pages()
+                for idx in range(n_pages):
+                    page = self.tab_view.get_nth_page(idx)
+                    sw = page.get_child() if page and hasattr(page, "get_child") else None
+                    tv = sw.get_child() if sw and hasattr(sw, "get_child") else None
+                    if isinstance(tv, Gtk.TextView) and id(tv) not in yielded:
+                        yielded.add(id(tv))
+                        yield tv
+            except Exception:
+                pass
+        override_tv = getattr(self, "_override_main_text_view", None)
+        if isinstance(override_tv, Gtk.TextView) and id(override_tv) not in yielded:
+            yield override_tv
+
+    def _get_effective_window_width(self) -> int:
+        """Returns best-known current window pixel width for Focus Mode column centering."""
+        width = 0
+        if hasattr(self, "get_width"):
+            try:
+                width = int(self.get_width())
+            except Exception:
+                width = 0
+        if width <= 0 and hasattr(self, "get_default_size"):
+            try:
+                dw, _dh = self.get_default_size()
+                width = int(dw)
+            except Exception:
+                width = 0
+        return width if width > 0 else 700
+
+    def _apply_text_view_comfort(self, tv: Gtk.TextView):
+        """Applies line/wrap spacing and Focus Mode column margins to a single GtkTextView."""
+        if not isinstance(tv, Gtk.TextView):
+            return
+        sp = SPACING_PRESETS[self.reading_spacing]
+        tv.set_pixels_above_lines(int(sp.get("pixels_above_lines", 0)))
+        tv.set_pixels_below_lines(int(sp.get("pixels_below_lines", 0)))
+        tv.set_pixels_inside_wrap(int(sp.get("pixels_inside_wrap", 0)))
+
+        if self.focus_mode:
+            h_margin = compute_focus_horizontal_margin(self._get_effective_window_width())
+            tv.set_left_margin(h_margin)
+            tv.set_right_margin(h_margin)
+            tv.set_top_margin(36)
+        else:
+            tv.set_left_margin(12)
+            tv.set_right_margin(12)
+            tv.set_top_margin(6)
+
+    def _apply_reading_comfort(self):
+        """Rebuilds and applies dynamic zoom, OpenDyslexic font, spacing, paper tint, and Focus Mode layout."""
+        dys = self.dyslexia_font
+        if dys:
+            register_bundled_fonts()
+
+        active_tint = self.paper_tint
+        css = build_reading_comfort_css(
+            zoom_percent=getattr(self, "text_zoom_level", 130),
+            dyslexia_font=dys,
+            spacing_mode=self.reading_spacing,
+            paper_tint=active_tint,
+            focus_mode=self.focus_mode,
+        )
+        provider = getattr(self, "text_zoom_provider", None)
+        if provider is not None:
+            if hasattr(provider, "load_from_string"):
+                provider.load_from_string(css)
+            else:
+                provider.load_from_data(css.encode("utf-8"))
+
+        # Toggle explicit paper-tint-* CSS classes on window and editor_overlay to force instant GTK4 style invalidation
+        targets = []
+        if isinstance(self, Gtk.Widget):
+            targets.append(self)
+        overlay = getattr(self, "editor_overlay", None)
+        if isinstance(overlay, Gtk.Widget):
+            if not overlay.has_css_class("reading-surface"):
+                overlay.add_css_class("reading-surface")
+            targets.append(overlay)
+
+        for widget in targets:
+            if dys:
+                if not widget.has_css_class("dyslexia-font-active"):
+                    widget.add_css_class("dyslexia-font-active")
+            elif widget.has_css_class("dyslexia-font-active"):
+                widget.remove_css_class("dyslexia-font-active")
+
+            active_sp = self.reading_spacing
+            for sp_key in SPACING_PRESETS:
+                sp_cls = f"spacing-{sp_key}"
+                if sp_key == active_sp and sp_key != SPACING_NORMAL:
+                    if not widget.has_css_class(sp_cls):
+                        widget.add_css_class(sp_cls)
+                elif widget.has_css_class(sp_cls):
+                    widget.remove_css_class(sp_cls)
+
+            for t_key in PAPER_TINTS:
+                cls_name = f"paper-tint-{t_key}"
+                if t_key == active_tint and t_key != TINT_DEFAULT:
+                    if not widget.has_css_class(cls_name):
+                        widget.add_css_class(cls_name)
+                elif widget.has_css_class(cls_name):
+                    widget.remove_css_class(cls_name)
+            widget.queue_draw()
+
+        for tv in self._iter_all_text_views():
+            self._apply_text_view_comfort(tv)
+            tv.queue_draw()
+
+        self._sync_comfort_popover_widgets()
+
+    def set_dyslexia_font(self, enabled: bool):
+        """Enables or disables the bundled offline OpenDyslexic typeface (auto-adjusting relaxed spacing)."""
+        active = bool(enabled)
+        self._dyslexia_font = active
+        if hasattr(self, "_dyslexia_font_action") and self._dyslexia_font_action:
+            self._dyslexia_font_action.set_state(GLib.Variant.new_boolean(active))
+
+        if active and self.reading_spacing == SPACING_NORMAL:
+            self._spacing_auto_bumped = True
+            self._reading_spacing = SPACING_RELAXED
+            if hasattr(self, "_reading_spacing_action") and self._reading_spacing_action:
+                self._reading_spacing_action.set_state(GLib.Variant.new_string(SPACING_RELAXED))
+        elif not active and getattr(self, "_spacing_auto_bumped", False) and self.reading_spacing == SPACING_RELAXED:
+            self._spacing_auto_bumped = False
+            self._reading_spacing = SPACING_NORMAL
+            if hasattr(self, "_reading_spacing_action") and self._reading_spacing_action:
+                self._reading_spacing_action.set_state(GLib.Variant.new_string(SPACING_NORMAL))
+
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["dyslexia_font"] = active
+            self.default_settings["reading_spacing"] = self.reading_spacing
+        self._apply_reading_comfort()
+
+    def toggle_dyslexia_font(self):
+        """Toggles the offline OpenDyslexic font on or off."""
+        self.set_dyslexia_font(not self.dyslexia_font)
+
+    def _on_dyslexia_font_change_state(self, action, value):
+        active = bool(value.get_boolean()) if value is not None else not self.dyslexia_font
+        self.set_dyslexia_font(active)
+
+    def set_reading_spacing(self, mode: str):
+        """Sets line and character spacing preset ('normal', 'relaxed', 'wide')."""
+        norm = normalize_spacing_mode(mode)
+        self._reading_spacing = norm
+        if hasattr(self, "_reading_spacing_action") and self._reading_spacing_action:
+            self._reading_spacing_action.set_state(GLib.Variant.new_string(norm))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["reading_spacing"] = norm
+        self._apply_reading_comfort()
+
+    def _on_reading_spacing_change_state(self, action, value):
+        new_mode = value.get_string() if value is not None else SPACING_NORMAL
+        self._spacing_auto_bumped = False
+        self.set_reading_spacing(new_mode)
+
+    def set_paper_tint(self, tint: str):
+        """Sets the low-glare paper tint ('default', 'cream', 'sepia', 'sage', 'sky', 'night')."""
+        norm = normalize_paper_tint(tint)
+        self._paper_tint = norm
+        if hasattr(self, "_paper_tint_action") and self._paper_tint_action:
+            self._paper_tint_action.set_state(GLib.Variant.new_string(norm))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["paper_tint"] = norm
+        self._apply_reading_comfort()
+
+    def _on_paper_tint_change_state(self, action, value):
+        new_tint = value.get_string() if value is not None else TINT_DEFAULT
+        self.set_paper_tint(new_tint)
+
+    def reset_reading_comfort(self):
+        """Resets Dyslexia font, reading spacing, and paper tint back to standard defaults."""
+        self._spacing_auto_bumped = False
+        self._dyslexia_font = False
+        self._reading_spacing = SPACING_NORMAL
+        self._paper_tint = TINT_DEFAULT
+        if hasattr(self, "_dyslexia_font_action") and self._dyslexia_font_action:
+            self._dyslexia_font_action.set_state(GLib.Variant.new_boolean(False))
+        if hasattr(self, "_reading_spacing_action") and self._reading_spacing_action:
+            self._reading_spacing_action.set_state(GLib.Variant.new_string(SPACING_NORMAL))
+        if hasattr(self, "_paper_tint_action") and self._paper_tint_action:
+            self._paper_tint_action.set_state(GLib.Variant.new_string(TINT_DEFAULT))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["dyslexia_font"] = False
+            self.default_settings["reading_spacing"] = SPACING_NORMAL
+            self.default_settings["paper_tint"] = TINT_DEFAULT
+        self._apply_reading_comfort()
+
+    def set_focus_mode(self, enabled: bool):
+        """Enters or exits distraction-free Full-Screen Focus Mode."""
+        active = bool(enabled)
+        if active == getattr(self, "_focus_mode", False):
+            if hasattr(self, "_focus_mode_action") and self._focus_mode_action:
+                self._focus_mode_action.set_state(GLib.Variant.new_boolean(active))
+            return
+
+        self._focus_mode = active
+        if hasattr(self, "_focus_mode_action") and self._focus_mode_action:
+            self._focus_mode_action.set_state(GLib.Variant.new_boolean(active))
+
+        if active:
+            self._pre_focus_was_fullscreen = bool(self.is_fullscreen()) if hasattr(self, "is_fullscreen") else False
+            self.add_css_class("focus-mode-active")
+            if hasattr(self, "header_bar") and self.header_bar:
+                self.header_bar.set_visible(False)
+            if hasattr(self, "tab_bar_overlay") and self.tab_bar_overlay:
+                self.tab_bar_overlay.set_visible(False)
+            if hasattr(self, "focus_exit_revealer") and self.focus_exit_revealer:
+                self.focus_exit_revealer.set_can_target(True)
+                self.focus_exit_revealer.set_reveal_child(True)
+            if hasattr(self, "fullscreen"):
+                self._transitioning_focus_fullscreen = True
+                try:
+                    self.fullscreen()
+                finally:
+                    self._transitioning_focus_fullscreen = False
+        else:
+            self.remove_css_class("focus-mode-active")
+            if hasattr(self, "header_bar") and self.header_bar:
+                self.header_bar.set_visible(True)
+            if hasattr(self, "tab_bar_overlay") and self.tab_bar_overlay:
+                self.tab_bar_overlay.set_visible(True)
+            if hasattr(self, "focus_exit_revealer") and self.focus_exit_revealer:
+                self.focus_exit_revealer.set_reveal_child(False)
+                self.focus_exit_revealer.set_can_target(False)
+            if hasattr(self, "unfullscreen") and not getattr(self, "_pre_focus_was_fullscreen", False):
+                self._transitioning_focus_fullscreen = True
+                try:
+                    self.unfullscreen()
+                finally:
+                    self._transitioning_focus_fullscreen = False
+
+        self._apply_reading_comfort()
+        if self.main_text_view and hasattr(self.main_text_view, "grab_focus"):
+            self.main_text_view.grab_focus()
+        if active:
+            GLib.idle_add(self._refresh_focus_margins_idle)
+
+    def _refresh_focus_margins_idle(self):
+        if getattr(self, "_focus_mode", False):
+            for tv in self._iter_all_text_views():
+                self._apply_text_view_comfort(tv)
+        return False
+
+    def toggle_focus_mode(self):
+        """Toggles Full-Screen Focus Mode on or off."""
+        self.set_focus_mode(not self.focus_mode)
+
+    def _on_focus_mode_change_state(self, action, value):
+        active = bool(value.get_boolean()) if value is not None else not self.focus_mode
+        self.set_focus_mode(active)
+
+    def _on_window_geometry_changed(self, *args):
+        if getattr(self, "_focus_mode", False):
+            GLib.idle_add(self._refresh_focus_margins_idle)
+
+    def _on_window_fullscreened_changed(self, *args):
+        if getattr(self, "_transitioning_focus_fullscreen", False):
+            return
+        if getattr(self, "_focus_mode", False):
+            is_fs = bool(self.is_fullscreen()) if hasattr(self, "is_fullscreen") else True
+            if not is_fs:
+                self.set_focus_mode(False)
+            else:
+                GLib.idle_add(self._refresh_focus_margins_idle)
+
+    # =========================================================================
+    # Navigation & Session Continuity (Clock, Scrub Bar, Word Jump, Volume, Loop, Bookmarks)
+    # =========================================================================
+
+    @property
+    def playback_volume(self) -> float:
+        if getattr(self, "_playback_muted", False):
+            return 0.0
+        return clamp_volume(getattr(self, "_playback_volume", 1.0), default=1.0)
+
+    @playback_volume.setter
+    def playback_volume(self, value: float):
+        self.set_playback_volume(value)
+
+    @property
+    def playback_muted(self) -> bool:
+        return bool(getattr(self, "_playback_muted", False))
+
+    @playback_muted.setter
+    def playback_muted(self, muted: bool):
+        self.set_playback_muted(muted)
+
+    @property
+    def loop_playback(self) -> bool:
+        if hasattr(self, "_loop_playback_action") and self._loop_playback_action:
+            state = self._loop_playback_action.get_state()
+            if state is not None:
+                return bool(state.get_boolean())
+        return bool(getattr(self, "_loop_playback", False))
+
+    @loop_playback.setter
+    def loop_playback(self, enabled: bool):
+        self.set_loop_playback(enabled)
+
+    @property
+    def loop_gap_seconds(self) -> int:
+        return clamp_loop_gap_seconds(getattr(self, "_loop_gap_seconds", 2), default=2)
+
+    @loop_gap_seconds.setter
+    def loop_gap_seconds(self, seconds: int):
+        self.set_loop_gap_seconds(seconds)
+
+    def _setup_navigation_and_session_ui(self):
+        """Configures status clock, interactive timeline scrub bar, Loop popover, and Volume popover."""
+        if hasattr(self, "status_timeline_bar") and isinstance(self.status_timeline_bar, Gtk.Widget):
+            self.status_timeline_bar.add_css_class("status-timeline-bar")
+        if hasattr(self, "word_stats_label") and isinstance(self.word_stats_label, Gtk.Widget):
+            self.word_stats_label.add_css_class("caption")
+            self.word_stats_label.add_css_class("dim-label")
+            self.word_stats_label.add_css_class("numeric")
+        if hasattr(self, "restart_from_top_button") and self.restart_from_top_button:
+            self.restart_from_top_button.add_css_class("flat")
+            self.restart_from_top_button.add_css_class("circular")
+            self.restart_from_top_button.add_css_class("status-pill-btn")
+            self.restart_from_top_button.connect("clicked", lambda *_: self.on_restart_from_top_clicked())
+
+        if hasattr(self, "timeline_scale") and self.timeline_scale:
+            self.timeline_scale.add_css_class("timeline-scrub-scale")
+            self.timeline_scale.set_digits(4)
+            self.timeline_scale.set_round_digits(4)
+            self.timeline_scale.connect("change-value", self._on_timeline_scale_change_value)
+
+        if hasattr(self, "loop_menu_button") and self.loop_menu_button:
+            self.loop_menu_button.add_css_class("flat")
+            self.loop_menu_button.add_css_class("circular")
+            self.loop_menu_button.add_css_class("status-pill-btn")
+            self.loop_menu_button.set_popover(self._create_loop_popover())
+
+        if hasattr(self, "volume_menu_button") and self.volume_menu_button:
+            self.volume_menu_button.add_css_class("flat")
+            self.volume_menu_button.add_css_class("circular")
+            self.volume_menu_button.add_css_class("status-pill-btn")
+            self.volume_menu_button.set_popover(self._create_volume_popover())
+
+        self._sync_volume_and_loop_widgets()
+
+    def _create_loop_popover(self) -> Gtk.Popover:
+        popover = Gtk.Popover()
+        popover.set_autohide(True)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.add_css_class("reading-comfort-popover")
+        box.set_size_request(270, -1)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title_box.set_hexpand(True)
+        lbl = Gtk.Label(label=_("Loop Playback"), xalign=0.0)
+        lbl.add_css_class("heading")
+        sub = Gtk.Label(label=_("Replay passage when reading finishes"), xalign=0.0, wrap=True)
+        sub.add_css_class("comfort-subtitle")
+        title_box.append(lbl)
+        title_box.append(sub)
+
+        sw = Gtk.Switch()
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.set_active(self.loop_playback)
+        sw.connect("notify::active", self._on_loop_switch_toggled)
+        top_row.append(title_box)
+        top_row.append(sw)
+        box.append(top_row)
+
+        box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        gap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        gap_lbl = Gtk.Label(label=_("Pause Gap (seconds)"), xalign=0.0)
+        gap_lbl.set_hexpand(True)
+        spin_adj = Gtk.Adjustment.new(
+            float(self.loop_gap_seconds),
+            float(MIN_LOOP_GAP_SECONDS),
+            float(MAX_LOOP_GAP_SECONDS),
+            1.0,
+            5.0,
+            0.0,
+        )
+        spin = Gtk.SpinButton(adjustment=spin_adj, climb_rate=1.0, digits=0)
+        spin.set_numeric(True)
+        spin.connect("value-changed", self._on_loop_gap_spin_changed)
+        gap_row.append(gap_lbl)
+        gap_row.append(spin)
+        box.append(gap_row)
+
+        presets = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        presets.set_homogeneous(True)
+        for sec in (0, 2, 5, 10):
+            pbtn = Gtk.Button(label=f"{sec}s")
+            pbtn.add_css_class("flat")
+            pbtn.connect("clicked", lambda _b, s=sec: self.set_loop_gap_seconds(s))
+            presets.append(pbtn)
+        box.append(presets)
+
+        popover.set_child(box)
+        self._loop_popover_switch = sw
+        self._loop_popover_spin = spin
+        return popover
+
+    def _create_volume_popover(self) -> Gtk.Popover:
+        popover = Gtk.Popover()
+        popover.set_autohide(True)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.add_css_class("reading-comfort-popover")
+        box.set_size_request(240, -1)
+
+        mute_btn = Gtk.Button(icon_name="audio-volume-high-symbolic")
+        mute_btn.add_css_class("flat")
+        mute_btn.add_css_class("circular")
+        mute_btn.set_tooltip_text(_("Mute / Unmute"))
+        mute_btn.connect("clicked", lambda *_: self.toggle_mute())
+
+        vol_adj = Gtk.Adjustment.new(
+            round(clamp_volume(getattr(self, "_playback_volume", 1.0)) * 100.0),
+            0.0,
+            100.0,
+            5.0,
+            10.0,
+            0.0,
+        )
+        vol_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=vol_adj)
+        vol_scale.set_draw_value(False)
+        vol_scale.set_hexpand(True)
+        vol_scale.connect("value-changed", self._on_volume_scale_changed)
+
+        pct_lbl = Gtk.Label(label="100%")
+        pct_lbl.set_width_chars(4)
+        pct_lbl.add_css_class("caption")
+        pct_lbl.add_css_class("numeric")
+
+        box.append(mute_btn)
+        box.append(vol_scale)
+        box.append(pct_lbl)
+        popover.set_child(box)
+
+        self._volume_mute_btn = mute_btn
+        self._volume_adjustment = vol_adj
+        self._volume_percent_label = pct_lbl
+        return popover
+
+    def _on_loop_switch_toggled(self, switch, _pspec):
+        if getattr(self, "_updating_nav_popovers", False):
+            return
+        self.set_loop_playback(switch.get_active())
+
+    def _on_loop_gap_spin_changed(self, spin):
+        if getattr(self, "_updating_nav_popovers", False):
+            return
+        self.set_loop_gap_seconds(int(round(spin.get_value())))
+
+    def _on_volume_scale_changed(self, scale):
+        if getattr(self, "_updating_nav_popovers", False):
+            return
+        pct = max(0.0, min(100.0, float(scale.get_value())))
+        if pct > 0 and getattr(self, "_playback_muted", False):
+            self._playback_muted = False
+        self.set_playback_volume(pct / 100.0)
+
+    def _get_volume_icon_name(self) -> str:
+        eff = self.playback_volume
+        if eff <= 0.001:
+            return "audio-volume-muted-symbolic"
+        if eff < 0.34:
+            return "audio-volume-low-symbolic"
+        if eff < 0.67:
+            return "audio-volume-medium-symbolic"
+        return "audio-volume-high-symbolic"
+
+    def _sync_volume_and_loop_widgets(self):
+        self._updating_nav_popovers = True
+        try:
+            raw_vol = clamp_volume(getattr(self, "_playback_volume", 1.0))
+            muted = bool(getattr(self, "_playback_muted", False))
+            pct_int = 0 if muted else int(round(raw_vol * 100.0))
+            icon_name = self._get_volume_icon_name()
+
+            vol_btn = getattr(self, "volume_menu_button", None)
+            if vol_btn:
+                vol_btn.set_icon_name(icon_name)
+                tooltip = _("Playback Volume: Muted") if (muted or pct_int == 0) else _("Playback Volume: {pct}%").format(pct=pct_int)
+                vol_btn.set_tooltip_text(tooltip)
+                if muted or pct_int == 0:
+                    vol_btn.add_css_class("comfort-active-btn")
+                else:
+                    vol_btn.remove_css_class("comfort-active-btn")
+
+            mute_btn = getattr(self, "_volume_mute_btn", None)
+            if mute_btn:
+                mute_btn.set_icon_name(icon_name)
+            vol_adj = getattr(self, "_volume_adjustment", None)
+            if vol_adj and abs(vol_adj.get_value() - round(raw_vol * 100.0)) > 0.5:
+                vol_adj.set_value(round(raw_vol * 100.0))
+            pct_lbl = getattr(self, "_volume_percent_label", None)
+            if pct_lbl:
+                pct_lbl.set_label(_("Mute") if muted else f"{pct_int}%")
+
+            loop_on = self.loop_playback
+            loop_gap = self.loop_gap_seconds
+            loop_btn = getattr(self, "loop_menu_button", None)
+            if loop_btn:
+                if loop_on:
+                    loop_btn.add_css_class("comfort-active-btn")
+                    loop_btn.set_tooltip_text(
+                        _("Loop Playback: ON ({gap}s gap) — Ctrl+L").format(gap=loop_gap)
+                    )
+                else:
+                    loop_btn.remove_css_class("comfort-active-btn")
+                    loop_btn.set_tooltip_text(_("Loop Playback & Pause Gap (Ctrl+L)"))
+
+            sw = getattr(self, "_loop_popover_switch", None)
+            if sw and sw.get_active() != loop_on:
+                sw.set_active(loop_on)
+            spin = getattr(self, "_loop_popover_spin", None)
+            if spin and int(round(spin.get_value())) != loop_gap:
+                spin.set_value(float(loop_gap))
+        finally:
+            self._updating_nav_popovers = False
+
+    def set_playback_volume(self, volume: float):
+        """Sets per-app playback volume in [0.0, 1.0] and updates active audio stream immediately."""
+        clamped = clamp_volume(volume, default=1.0)
+        self._playback_volume = clamped
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["playback_volume"] = round(clamped, 3)
+        if hasattr(self, "reader") and self.reader and hasattr(self.reader, "set_volume"):
+            self.reader.set_volume(self.playback_volume)
+        self._sync_volume_and_loop_widgets()
+
+    def set_playback_muted(self, muted: bool):
+        """Mutes or unmutes in-app audio playback without losing saved volume level."""
+        self._playback_muted = bool(muted)
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["playback_muted"] = self._playback_muted
+        if hasattr(self, "reader") and self.reader and hasattr(self.reader, "set_volume"):
+            self.reader.set_volume(self.playback_volume)
+        self._sync_volume_and_loop_widgets()
+
+    def toggle_mute(self):
+        """Toggles in-app mute state."""
+        if not getattr(self, "_playback_muted", False) and getattr(self, "_playback_volume", 1.0) <= 0.001:
+            self._playback_volume = 1.0
+            self.set_playback_muted(False)
+        else:
+            self.set_playback_muted(not getattr(self, "_playback_muted", False))
+
+    def set_loop_playback(self, enabled: bool):
+        """Enables or disables automatic replay loop at end of reading."""
+        active = bool(enabled)
+        self._loop_playback = active
+        if not active:
+            self._cancel_loop_countdown()
+        if hasattr(self, "_loop_playback_action") and self._loop_playback_action:
+            self._loop_playback_action.set_state(GLib.Variant.new_boolean(active))
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["loop_playback"] = active
+        self._sync_volume_and_loop_widgets()
+
+    def toggle_loop_playback(self):
+        """Toggles Loop Playback on or off (Ctrl+L)."""
+        self.set_loop_playback(not self.loop_playback)
+
+    def _on_loop_playback_change_state(self, _action, value):
+        active = bool(value.get_boolean()) if value is not None else not self.loop_playback
+        self.set_loop_playback(active)
+
+    def set_loop_gap_seconds(self, seconds: int):
+        """Sets silence pause gap (0-600 seconds) before each loop replay."""
+        gap = clamp_loop_gap_seconds(seconds, default=2)
+        self._loop_gap_seconds = gap
+        if isinstance(getattr(self, "default_settings", None), dict):
+            self.default_settings["loop_gap_seconds"] = gap
+        self._sync_volume_and_loop_widgets()
+
+    def _cancel_loop_countdown(self):
+        timer_id = getattr(self, "_loop_countdown_timer_id", None)
+        if timer_id is not None:
+            try:
+                GLib.source_remove(timer_id)
+            except Exception:
+                pass
+            self._loop_countdown_timer_id = None
+        self._loop_gap_remaining = 0
+
+    def on_playback_finished_naturally(self):
+        """Called when audio playback reaches natural EOS; triggers Loop + Pause Gap if enabled."""
+        if not self.loop_playback:
+            self.stop_playback()
+            return
+
+        self._clear_highlight()
+        gap = self.loop_gap_seconds
+        if gap <= 0:
+            self._trigger_loop_replay()
+            return
+
+        self._loop_gap_remaining = gap
+        if hasattr(self, "word_stats_label") and self.word_stats_label:
+            self.word_stats_label.set_label(
+                _("Looping in {sec}s…").format(sec=self._loop_gap_remaining)
+            )
+        if hasattr(self, "timeline_adjustment") and self.timeline_adjustment:
+            self._updating_timeline_programmatically = True
+            try:
+                self.timeline_adjustment.set_value(1.0)
+            finally:
+                self._updating_timeline_programmatically = False
+        self._loop_countdown_timer_id = GLib.timeout_add(1000, self._on_loop_countdown_tick)
+
+    def _on_loop_countdown_tick(self):
+        if not getattr(self, "is_playing", False) or not self.loop_playback:
+            self._loop_countdown_timer_id = None
+            self._loop_gap_remaining = 0
+            return False
+        if getattr(self, "is_paused", False):
+            # Hold countdown steady while user has playback paused
+            return True
+
+        self._loop_gap_remaining = max(0, int(getattr(self, "_loop_gap_remaining", 0)) - 1)
+        if self._loop_gap_remaining > 0:
+            if hasattr(self, "word_stats_label") and self.word_stats_label:
+                self.word_stats_label.set_label(
+                    _("Looping in {sec}s…").format(sec=self._loop_gap_remaining)
+                )
+            return True
+
+        self._loop_countdown_timer_id = None
+        self._trigger_loop_replay()
+        return False
+
+    def _trigger_loop_replay(self):
+        """Replays the active passage from its starting offset (reusing cached WAV without re-synthesizing)."""
+        if not self.main_text_view:
+            self.stop_playback()
+            return
+        buf = self.main_text_view.get_buffer()
+        full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        if not full_text.strip():
+            self.stop_playback()
+            return
+
+        span = getattr(self, "_last_playback_span", None) or {}
+        if span.get("had_selection") and span.get("text"):
+            replay_text = str(span["text"])
+            replay_offset = max(0, min(int(span.get("start_char_offset", 0)), len(full_text)))
+        else:
+            replay_text = full_text
+            replay_offset = 0
+
+        selected_voice = self._get_selected_voice_name()
+        pitch = self._get_pitch_for_voice(selected_voice)
+        speed = self.speed_chooser.get_value()
+
+        self.is_playing = False
+        self.is_paused = False
+        self.start_playback(
+            self.read_button,
+            replay_text,
+            "piper",
+            self.lang_code,
+            selected_voice,
+            pitch,
+            speed,
+            start_char_offset=replay_offset,
+        )
+
+    def _get_page_bookmark_offset(self, page) -> int:
+        """Returns the saved reading bookmark character offset for *page*."""
+        if not page:
+            return 0
+        tv = self._get_text_view_for_page(page) if hasattr(self, "_get_text_view_for_page") else None
+        if tv:
+            buf = tv.get_buffer()
+            mark = buf.get_mark("pause_resume_mark")
+            if mark:
+                off = int(buf.get_iter_at_mark(mark).get_offset())
+                if off > 0:
+                    return off
+        return max(0, int(getattr(page, "_bookmarked_offset", 0) or getattr(page, "_paused_offset", 0) or 0))
+
+    def _apply_bookmark_to_page(self, page, bookmark_offset: int):
+        """Places pause_resume_mark and cursor on *page* at *bookmark_offset*."""
+        if not page:
+            return
+        tv = self._get_text_view_for_page(page)
+        if not tv:
+            return
+        buf = tv.get_buffer()
+        total = buf.get_char_count()
+        clamped = max(0, min(int(bookmark_offset or 0), total))
+        page._paused_offset = clamped
+        page._bookmarked_offset = clamped
+        mark = buf.get_mark("pause_resume_mark")
+        if clamped > 0 and clamped < total:
+            it = buf.get_iter_at_offset(clamped)
+            if mark:
+                buf.move_mark(mark, it)
+            else:
+                buf.create_mark("pause_resume_mark", it, left_gravity=False)
+            buf.place_cursor(it)
+            GLib.idle_add(lambda: (tv.scroll_mark_onscreen(buf.get_insert()), False)[1])
+        elif mark:
+            buf.delete_mark(mark)
+
+    def clear_current_tab_bookmark(self):
+        """Clears any saved reading bookmark on the active tab and moves cursor to word #1."""
+        cur_page = self.tab_view.get_selected_page() if hasattr(self, "tab_view") and hasattr(self.tab_view, "get_selected_page") else None
+        if cur_page:
+            cur_page._paused_offset = 0
+            cur_page._bookmarked_offset = 0
+        if self.main_text_view:
+            buf = self.main_text_view.get_buffer()
+            mark = buf.get_mark("pause_resume_mark")
+            if mark:
+                buf.delete_mark(mark)
+            buf.place_cursor(buf.get_start_iter())
+        self._update_word_stats_and_timeline()
+
+    def restart_playback_from_start(self) -> bool:
+        """Jumps active playback back to character 0 (word #1) of the active tab."""
+        if self.is_playing:
+            return self.jump_playback_to_char_offset(0)
+        self.clear_current_tab_bookmark()
+        return True
+
+    def on_restart_from_top_clicked(self):
+        """Handler for the 'Restart Reading from Start' button and action."""
+        self.restart_playback_from_start()
+
+    def jump_playback_to_char_offset(self, char_offset: int) -> bool:
+        """Jumps active playback immediately to the word at *char_offset* (fast seek when cached, seamless re-stream otherwise)."""
+        if not self.main_text_view:
+            return False
+        buf = self.main_text_view.get_buffer()
+        full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        if not full_text.strip():
+            return False
+
+        self._cancel_loop_countdown()
+        snapped_offset = snap_buffer_offset_to_word_start(full_text, int(char_offset))
+
+        # Fast path: word already synthesized in current Reader -> instant <15ms seek!
+        if self.is_playing and hasattr(self, "reader") and self.reader:
+            timings = getattr(self.reader, "word_timings", None)
+            timing = find_word_timing_at_char_offset(timings, snapped_offset)
+            if timing is not None and hasattr(self.reader, "seek_to"):
+                if self.reader.seek_to(float(timing["start_time"])):
+                    w_start = int(timing["start_char"])
+                    w_end = int(timing["end_char"])
+                    self._highlight_word(w_start, w_end, force_scroll=True)
+                    it = buf.get_iter_at_offset(max(0, min(w_start, buf.get_char_count())))
+                    mark = buf.get_mark("pause_resume_mark")
+                    if mark:
+                        buf.move_mark(mark, it)
+                    elif self.is_paused:
+                        buf.create_mark("pause_resume_mark", it, left_gravity=False)
+                    buf.place_cursor(it)
+                    cur_page = self.tab_view.get_selected_page() if hasattr(self, "tab_view") and hasattr(self.tab_view, "get_selected_page") else None
+                    if cur_page:
+                        cur_page._paused_offset = w_start
+                        cur_page._bookmarked_offset = w_start
+                    if self.is_paused:
+                        self.toggle_pause()
+                    self._update_word_stats_and_timeline(current_pos=float(timing["start_time"]))
+                    return True
+
+        # Fallback / outside synthesized range: seamlessly stream from snapped_offset to document end
+        remaining_text = full_text[snapped_offset:]
+        if not remaining_text.strip():
+            return False
+
+        if hasattr(self, "reader") and self.reader and hasattr(self.reader, "stop_audio"):
+            self.reader.stop_audio()
+        if getattr(self, "_highlight_timeout_id", None) is not None:
+            try:
+                GLib.source_remove(self._highlight_timeout_id)
+            except Exception:
+                pass
+            self._highlight_timeout_id = None
+
+        first_word = remaining_text.split(None, 1)[0]
+        self._highlight_word(snapped_offset, snapped_offset + len(first_word), force_scroll=True)
+
+        selected_voice = self._get_selected_voice_name()
+        pitch = self._get_pitch_for_voice(selected_voice)
+        speed = self.speed_chooser.get_value()
+
+        self.is_playing = False
+        self.is_paused = False
+        self.start_playback(
+            self.read_button,
+            remaining_text,
+            "piper",
+            self.lang_code,
+            selected_voice,
+            pitch,
+            speed,
+            start_char_offset=snapped_offset,
+        )
+        return True
+
+    def _cancel_pending_timeline_scrub(self):
+        timer_id = getattr(self, "_scrub_coalesce_timer_id", None)
+        if timer_id is not None:
+            try:
+                GLib.source_remove(timer_id)
+            except Exception:
+                pass
+            self._scrub_coalesce_timer_id = None
+        self._pending_scrub_fraction = None
+
+    def _flush_pending_timeline_scrub(self):
+        self._scrub_coalesce_timer_id = None
+        frac = getattr(self, "_pending_scrub_fraction", None)
+        self._pending_scrub_fraction = None
+        if frac is not None and getattr(self, "is_playing", False):
+            self._last_seek_exec_monotonic = time.monotonic()
+            self.seek_to_timeline_fraction(float(frac))
+        return False
+
+    def _on_timeline_scale_change_value(self, _scale, _scroll_type, value):
+        if getattr(self, "_updating_timeline_programmatically", False):
+            return False
+
+        clamped = max(0.0, min(1.0, float(value)))
+        now = time.monotonic()
+        self._last_user_scrub_monotonic = now
+
+        # Allow scrubbing while idle to pre-position the reading bookmark before pressing Play
+        if not getattr(self, "is_playing", False):
+            if isinstance(self.main_text_view, Gtk.TextView):
+                buf = self.main_text_view.get_buffer()
+                full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) if buf else ""
+                if full_text.strip():
+                    raw_char = min(len(full_text) - 1, max(0, int(round(clamped * len(full_text)))))
+                    snapped = 0 if clamped <= 0.005 else snap_buffer_offset_to_word_start(full_text, raw_char)
+                    cur_page = (
+                        self.tab_view.get_selected_page()
+                        if hasattr(self, "tab_view") and self.tab_view and hasattr(self.tab_view, "get_selected_page")
+                        else None
+                    )
+                    if cur_page:
+                        self._apply_bookmark_to_page(cur_page, snapped)
+                    self._update_word_stats_and_timeline(update_scale=False)
+            return False
+
+        # Active or paused playback: seek immediately on initial click/drag, coalesce rapid drag motion at 60ms
+        last_exec = float(getattr(self, "_last_seek_exec_monotonic", 0.0) or 0.0)
+        if (now - last_exec) >= 0.06 and getattr(self, "_scrub_coalesce_timer_id", None) is None:
+            self._last_seek_exec_monotonic = now
+            self.seek_to_timeline_fraction(clamped)
+        else:
+            self._pending_scrub_fraction = clamped
+            lbl = getattr(self, "word_stats_label", None)
+            if isinstance(lbl, Gtk.Label) and hasattr(self, "reader") and self.reader:
+                _, doc_total = self._compute_document_timeline_metrics(0.0)
+                if doc_total > 0:
+                    lbl.set_label(
+                        format_active_playback_clock(
+                            clamped * doc_total,
+                            doc_total,
+                            is_paused=bool(getattr(self, "is_paused", False)),
+                        )
+                    )
+            if getattr(self, "_scrub_coalesce_timer_id", None) is None:
+                self._scrub_coalesce_timer_id = GLib.timeout_add(60, self._flush_pending_timeline_scrub)
+        return False
+
+    def _compute_document_timeline_metrics(self, reader_pos: float) -> tuple[float, float]:
+        """Computes (prefix_seconds, total_document_seconds) so timeline covers 0..100% of the document."""
+        if not hasattr(self, "reader") or not self.reader:
+            return 0.0, 0.0
+
+        raw_total = self.reader.get_total_duration() if hasattr(self.reader, "get_total_duration") else 0.0
+        reader_total = float(raw_total) if isinstance(raw_total, (int, float)) and raw_total > 0 else 0.0
+
+        full_text = ""
+        if isinstance(self.main_text_view, Gtk.TextView):
+            buf = self.main_text_view.get_buffer()
+            if buf:
+                full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+
+        if reader_total <= 0:
+            orig_txt = getattr(self.reader, "original_text", "")
+            words = count_words(orig_txt if isinstance(orig_txt, str) and orig_txt else full_text)
+            try:
+                spd = float(self._get_current_speed())
+            except Exception:
+                spd = 1.0
+            reader_total = estimate_speaking_seconds(words, speed_multiplier=spd)
+
+        reader_total = max(float(reader_pos or 0.0), reader_total)
+
+        raw_base_off = getattr(self.reader, "start_char_offset", 0)
+        base_off = int(raw_base_off) if isinstance(raw_base_off, (int, float)) else 0
+        span_info = getattr(self, "_last_playback_span", None) or {}
+        had_selection = bool(span_info.get("had_selection", False))
+
+        if base_off > 0 and not had_selection and len(full_text) > base_off:
+            rem_chars = max(1, len(full_text) - base_off)
+            prefix_dur = reader_total * (base_off / float(rem_chars))
+            return prefix_dur, prefix_dur + reader_total
+
+        return 0.0, reader_total
+
+    def seek_to_timeline_fraction(self, fraction: float) -> bool:
+        """Scrubs active playback to *fraction* in [0.0, 1.0] along the timeline."""
+        if not getattr(self, "is_playing", False) or not hasattr(self, "reader") or not self.reader:
+            return False
+        frac = max(0.0, min(1.0, float(fraction)))
+        self._cancel_loop_countdown()
+
+        raw_total = self.reader.get_total_duration() if hasattr(self.reader, "get_total_duration") else 0.0
+        reader_total = float(raw_total) if isinstance(raw_total, (int, float)) and raw_total > 0 else 0.0
+        raw_synth = self.reader.get_synthesized_duration() if hasattr(self.reader, "get_synthesized_duration") else reader_total
+        synth_dur = float(raw_synth) if isinstance(raw_synth, (int, float)) and raw_synth > 0 else reader_total
+
+        prefix_dur, doc_total = self._compute_document_timeline_metrics(0.0)
+        temp_path = getattr(self.reader, "temp_path", None)
+        is_fully_synthesized = bool(
+            getattr(self.reader, "_synthesis_finished", False)
+            or (isinstance(temp_path, str) and temp_path and os.path.exists(temp_path))
+        )
+
+        if doc_total > 0:
+            doc_target_sec = frac * doc_total
+            # If user dragged left of a mid-document start_char_offset, re-stream cleanly from that earlier section
+            if prefix_dur > 0 and doc_target_sec < (prefix_dur - 0.05):
+                if isinstance(self.main_text_view, Gtk.TextView):
+                    buf = self.main_text_view.get_buffer()
+                    full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) if buf else ""
+                    if full_text.strip():
+                        target_char = 0 if frac <= 0.005 else int(round(frac * len(full_text)))
+                        return self.jump_playback_to_char_offset(min(target_char, max(0, len(full_text) - 1)))
+
+            target_sec = max(0.0, doc_target_sec - prefix_dur)
+            can_seek_existing = synth_dur > 0 and (is_fully_synthesized or target_sec <= synth_dur + 0.05)
+            if can_seek_existing and hasattr(self.reader, "seek_to"):
+                clamped_target = min(target_sec, synth_dur)
+                if self.reader.seek_to(clamped_target):
+                    self._last_known_playback_pos = clamped_target
+                    self._update_highlight(force=True, override_pos=clamped_target)
+                    if self.is_paused and isinstance(self.main_text_view, Gtk.TextView):
+                        off = self._get_current_playback_char_offset()
+                        buf = self.main_text_view.get_buffer()
+                        it = buf.get_iter_at_offset(max(0, min(off, buf.get_char_count())))
+                        mark = buf.get_mark("pause_resume_mark")
+                        if mark:
+                            buf.move_mark(mark, it)
+                        else:
+                            buf.create_mark("pause_resume_mark", it, left_gravity=False)
+                        cur_page = (
+                            self.tab_view.get_selected_page()
+                            if hasattr(self, "tab_view") and self.tab_view and hasattr(self.tab_view, "get_selected_page")
+                            else None
+                        )
+                        if cur_page:
+                            cur_page._paused_offset = off
+                            cur_page._bookmarked_offset = off
+                    self._update_word_stats_and_timeline(current_pos=clamped_target, update_scale=True)
+                    return True
+
+        # Beyond synthesized horizon during progressive streaming: jump proportionally by character offset
+        if isinstance(self.main_text_view, Gtk.TextView):
+            buf = self.main_text_view.get_buffer()
+            full_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) if buf else ""
+            if full_text.strip():
+                raw_base = getattr(self.reader, "start_char_offset", 0)
+                base_off = int(raw_base) if isinstance(raw_base, (int, float)) else 0
+                if prefix_dur > 0:
+                    target_char = int(round(frac * len(full_text)))
+                else:
+                    span_len = max(0, len(full_text) - base_off)
+                    target_char = base_off + int(round(frac * span_len))
+                return self.jump_playback_to_char_offset(min(target_char, max(0, len(full_text) - 1)))
+        return False
+
+    def _update_word_stats_and_timeline(self, current_pos: float | None = None, update_scale: bool = False):
+        """Updates the live word counter, remaining duration clock, timeline scrub bar, and From Start button."""
+        lbl = getattr(self, "word_stats_label", None)
+        if not isinstance(lbl, Gtk.Label):
+            lbl = None
+        scale = getattr(self, "timeline_scale", None)
+        if not isinstance(scale, Gtk.Scale):
+            scale = None
+        adj = getattr(self, "timeline_adjustment", None)
+        if not isinstance(adj, Gtk.Adjustment):
+            adj = None
+        restart_btn = getattr(self, "restart_from_top_button", None)
+        if not isinstance(restart_btn, Gtk.Button):
+            restart_btn = None
+
+        if not lbl and not scale and not restart_btn:
+            return
+
+        if getattr(self, "_loop_countdown_timer_id", None) is not None:
+            return
+
+        def _safe_speed() -> float:
+            try:
+                return float(self._get_current_speed())
+            except Exception:
+                return 1.0
+
+        cur_page = None
+        if hasattr(self, "tab_view") and self.tab_view and hasattr(self.tab_view, "get_selected_page"):
+            try:
+                cur_page = self.tab_view.get_selected_page()
+            except Exception:
+                cur_page = None
+
+        text = ""
+        if isinstance(self.main_text_view, Gtk.TextView):
+            buf = self.main_text_view.get_buffer()
+            if buf:
+                text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+
+        if getattr(self, "is_playing", False) and hasattr(self, "reader") and self.reader:
+            pos = current_pos
+            if pos is None and hasattr(self.reader, "get_playback_position"):
+                raw_p = self.reader.get_playback_position()
+                if isinstance(raw_p, (int, float)) and raw_p >= 0:
+                    pos = float(raw_p)
+                    self._last_known_playback_pos = pos
+                else:
+                    pos = float(getattr(self, "_last_known_playback_pos", 0.0) or 0.0)
+            else:
+                pos = max(0.0, float(pos or 0.0))
+                self._last_known_playback_pos = pos
+
+            prefix_dur, doc_total = self._compute_document_timeline_metrics(pos)
+            doc_pos = min(doc_total, prefix_dur + pos) if doc_total > 0 else pos
+
+            user_recently_scrubbed = (
+                not update_scale
+                and (time.monotonic() - float(getattr(self, "_last_user_scrub_monotonic", 0.0) or 0.0)) < 0.25
+            )
+
+            if lbl and not user_recently_scrubbed:
+                lbl.set_label(
+                    format_active_playback_clock(
+                        doc_pos,
+                        doc_total,
+                        is_paused=bool(getattr(self, "is_paused", False)),
+                    )
+                )
+            if scale:
+                scale.set_sensitive(True)
+            if adj and not user_recently_scrubbed:
+                frac = (doc_pos / doc_total) if doc_total > 0.001 else 0.0
+                self._updating_timeline_programmatically = True
+                try:
+                    adj.set_value(max(0.0, min(1.0, frac)))
+                finally:
+                    self._updating_timeline_programmatically = False
+            if restart_btn:
+                restart_btn.set_visible(True)
+                restart_btn.set_tooltip_text(_("Restart Reading from Start"))
+            return
+
+        # Idle state: show live word count, estimated speaking time, and optional bookmark %
+        words = count_words(text)
+        est_sec = estimate_speaking_seconds(words, speed_multiplier=_safe_speed())
+        bookmark_off = self._get_page_bookmark_offset(cur_page)
+
+        if lbl:
+            lbl.set_label(
+                format_idle_stats_label(
+                    words,
+                    est_sec,
+                    bookmark_offset=bookmark_off,
+                    total_chars=len(text),
+                )
+            )
+        if scale:
+            scale.set_sensitive(words > 0)
+        if adj and (update_scale or (time.monotonic() - float(getattr(self, "_last_user_scrub_monotonic", 0.0) or 0.0)) >= 0.25):
+            frac = (bookmark_off / float(len(text))) if (bookmark_off > 0 and len(text) > 0) else 0.0
+            self._updating_timeline_programmatically = True
+            try:
+                adj.set_value(max(0.0, min(1.0, frac)))
+            finally:
+                self._updating_timeline_programmatically = False
+        if restart_btn:
+            has_bmk = bookmark_off > 0 and len(text) > 0
+            restart_btn.set_visible(has_bmk)
+            if has_bmk:
+                restart_btn.set_tooltip_text(_("Clear Reading Bookmark & Return to Start"))
+
+    def _snapshot_active_bookmark_before_close(self):
+        """Captures active or paused reading character offset into the current tab before window teardown."""
+        if not hasattr(self, "tab_view") or not self.tab_view or not hasattr(self.tab_view, "get_selected_page"):
+            return
+        try:
+            cur_page = self.tab_view.get_selected_page()
+        except Exception:
+            cur_page = None
+        if not cur_page:
+            return
+
+        if getattr(self, "is_playing", False):
+            try:
+                off = int(self._get_current_playback_char_offset() or 0)
+                if off > 0:
+                    cur_page._paused_offset = off
+                    cur_page._bookmarked_offset = off
+            except Exception:
+                pass
+        else:
+            off = self._get_page_bookmark_offset(cur_page)
+            if off > 0:
+                cur_page._bookmarked_offset = off
+
+    def save_workspace_session_state(self, session_path=None) -> bool:
+        """Saves all open tabs, text contents, active tab index, and reading bookmarks to session.json."""
+        if not hasattr(self, "tab_view") or not self.tab_view or not hasattr(self.tab_view, "get_n_pages"):
+            return False
+        self._snapshot_active_bookmark_before_close()
+
+        n_pages = self.tab_view.get_n_pages()
+        selected_page = self.tab_view.get_selected_page()
+        active_idx = 0
+        tabs_payload = []
+
+        for idx in range(n_pages):
+            page = self.tab_view.get_nth_page(idx)
+            if page == selected_page:
+                active_idx = idx
+            title = page.get_title() if hasattr(page, "get_title") else f"Untitled {idx + 1}"
+            text = self._get_text_for_page(page) if hasattr(self, "_get_text_for_page") else ""
+            gfile = getattr(page, "_file", None)
+            file_path = gfile.get_path() if (gfile and hasattr(gfile, "get_path")) else None
+            bmk = self._get_page_bookmark_offset(page)
+            tabs_payload.append({
+                "title": title,
+                "text": text,
+                "file_path": file_path,
+                "bookmark_offset": bmk,
+            })
+
+        return save_workspace_session(
+            tabs_payload,
+            active_tab_index=active_idx,
+            session_path=session_path,
+        )
+
+    def restore_workspace_session_state(self, session_path=None) -> bool:
+        """Restores saved tabs and reading bookmarks from session.json into the workspace."""
+        data = load_workspace_session(session_path=session_path)
+        if not data:
+            return False
+        tabs = data.get("tabs") or []
+        if not tabs:
+            return False
+
+        # Skip restoring if saved session is solely a single empty Untitled Document
+        if (
+            len(tabs) == 1
+            and not str(tabs[0].get("text") or "").strip()
+            and str(tabs[0].get("title") or "") in ("", "Untitled Document", _("Untitled Document"))
+        ):
+            return False
+
+        # Replace any placeholder blank initial tab if present
+        existing_blank = None
+        if self.tab_view.get_n_pages() == 1:
+            p0 = self.tab_view.get_nth_page(0)
+            t0 = self._get_text_for_page(p0)
+            if not t0.strip():
+                existing_blank = p0
+
+        created_pages = []
+        for idx, item in enumerate(tabs):
+            title = str(item.get("title") or _("Untitled Document"))
+            raw_text = str(item.get("text") or "")
+            fpath = item.get("file_path")
+            gfile = Gio.File.new_for_path(fpath) if (fpath and os.path.isfile(fpath)) else None
+            bmk = int(item.get("bookmark_offset", 0) or 0)
+
+            if idx == 0 and existing_blank is not None:
+                page = existing_blank
+                page.set_title(title)
+                page.set_tooltip(title)
+                page._file = gfile
+                tv = self._get_text_view_for_page(page)
+                if tv:
+                    tv.get_buffer().set_text(raw_text)
+            else:
+                # Set raw text directly without re-running clean_all_tags on already-saved buffer text
+                page = self.create_new_tab(title=title, text="", file=gfile)
+                tv = self._get_text_view_for_page(page)
+                if tv and raw_text:
+                    tv.get_buffer().set_text(raw_text)
+
+            self._apply_bookmark_to_page(page, bmk)
+            created_pages.append(page)
+
+        active_idx = max(0, min(int(data.get("active_tab_index", 0) or 0), len(created_pages) - 1))
+        if created_pages:
+            self.tab_view.set_selected_page(created_pages[active_idx])
+        self._update_drop_placeholder_visibility()
+        self._update_tab_nav_buttons()
+        self._update_word_stats_and_timeline()
+        return True
 
     def zoom_in(self):
         """Increases text font size by 20%"""
@@ -5239,7 +7297,18 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
     def _on_key_pressed(self, controller, keyval, keycode, state):
         """Handles keyboard shortcuts including Ctrl + / - / 0 for zoom, Ctrl + P for play,
-        Ctrl + E for export audio, Ctrl + Up / Down for speed, F5 for play/pause, F11 for maximize, and Escape for stop."""
+        Ctrl + E for export audio, Ctrl + Up / Down for speed, Ctrl + Shift + D for Dyslexia font,
+        Ctrl + Shift + F for Focus Mode, F5 for play/pause, F11 for maximize, and Escape for stop/exit Focus."""
+        if (state & Gdk.ModifierType.CONTROL_MASK) and (state & Gdk.ModifierType.SHIFT_MASK):
+            if keyval in (Gdk.KEY_d, Gdk.KEY_D):
+                self.toggle_dyslexia_font()
+                return True
+            elif keyval in (Gdk.KEY_f, Gdk.KEY_F):
+                self.toggle_focus_mode()
+                return True
+            elif keyval in (Gdk.KEY_u, Gdk.KEY_U):
+                self.on_import_web_url_action()
+                return True
         if state & Gdk.ModifierType.CONTROL_MASK:
             if keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
                 self.zoom_in()
@@ -5258,6 +7327,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                 return True
             elif keyval in (Gdk.KEY_p, Gdk.KEY_P):
                 self.play_audio()
+                return True
+            elif keyval in (Gdk.KEY_l, Gdk.KEY_L):
+                self.toggle_loop_playback()
                 return True
             elif keyval in (Gdk.KEY_e, Gdk.KEY_E):
                 self.save_audio_dialog()
@@ -5288,6 +7360,9 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         elif keyval == Gdk.KEY_Escape:
             if self.is_playing:
                 self.stop_playback(self.read_button)
+                return True
+            elif getattr(self, "_focus_mode", False):
+                self.set_focus_mode(False)
                 return True
         return False
 

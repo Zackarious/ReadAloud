@@ -41,11 +41,28 @@
               </object>
             </child>
             <child type="end">
-              <object class="GtkMenuButton">
+              <object class="GtkMenuButton" id="primary_menu_button">
                 <property name="primary">True</property>
                 <property name="icon-name">open-menu-symbolic</property>
                 <property name="tooltip-text" translatable="yes">Menu</property>
                 <property name="menu-model">primary_menu</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="focus_mode_button">
+                <property name="width-request">48</property>
+                <property name="height-request">42</property>
+                <property name="icon-name">im.zackarious.ReadAloud.focus-mode-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Full-Screen Focus Mode (Ctrl+Shift+F)</property>
+                <property name="action-name">win.focus-mode</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkMenuButton" id="reading_comfort_button">
+                <property name="width-request">48</property>
+                <property name="height-request">42</property>
+                <property name="icon-name">im.zackarious.ReadAloud.reading-comfort-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Reading Comfort &amp; Accessibility</property>
               </object>
             </child>
           </object>
@@ -160,9 +177,105 @@
         </child>
 
         <child type="bottom">
-          <object class="GtkBox">
+          <object class="GtkBox" id="bottom_area_box">
             <property name="orientation">1</property>
             <property name="hexpand">true</property>
+            <style>
+              <class name="focus-bottom-area"/>
+            </style>
+
+            <child>
+              <object class="GtkBox" id="status_timeline_bar">
+                <property name="orientation">0</property>
+                <property name="spacing">8</property>
+                <property name="margin-start">14</property>
+                <property name="margin-end">12</property>
+                <property name="margin-top">4</property>
+                <property name="margin-bottom">0</property>
+                <property name="hexpand">true</property>
+                <style>
+                  <class name="status-timeline-bar"/>
+                </style>
+
+                <child>
+                  <object class="GtkButton" id="restart_from_top_button">
+                    <property name="icon-name">media-skip-backward-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Restart Reading from Start</property>
+                    <property name="valign">center</property>
+                    <property name="visible">false</property>
+                    <style>
+                      <class name="flat"/>
+                      <class name="circular"/>
+                      <class name="status-pill-btn"/>
+                    </style>
+                  </object>
+                </child>
+
+                <child>
+                  <object class="GtkLabel" id="word_stats_label">
+                    <property name="label">0 words</property>
+                    <property name="xalign">0</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="caption"/>
+                      <class name="dim-label"/>
+                      <class name="numeric"/>
+                    </style>
+                  </object>
+                </child>
+
+                <child>
+                  <object class="GtkScale" id="timeline_scale">
+                    <property name="orientation">horizontal</property>
+                    <property name="hexpand">true</property>
+                    <property name="valign">center</property>
+                    <property name="draw-value">false</property>
+                    <property name="digits">4</property>
+                    <property name="round-digits">4</property>
+                    <property name="sensitive">false</property>
+                    <property name="tooltip-text" translatable="yes">Playback Timeline — Click or drag to scrub</property>
+                    <property name="adjustment">
+                      <object class="GtkAdjustment" id="timeline_adjustment">
+                        <property name="lower">0.0</property>
+                        <property name="upper">1.0</property>
+                        <property name="value">0.0</property>
+                        <property name="step-increment">0.02</property>
+                        <property name="page-increment">0.10</property>
+                      </object>
+                    </property>
+                    <style>
+                      <class name="timeline-scrub-scale"/>
+                    </style>
+                  </object>
+                </child>
+
+                <child>
+                  <object class="GtkMenuButton" id="loop_menu_button">
+                    <property name="icon-name">media-playlist-repeat-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Loop Playback &amp; Pause Gap (Ctrl+L)</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="flat"/>
+                      <class name="circular"/>
+                      <class name="status-pill-btn"/>
+                    </style>
+                  </object>
+                </child>
+
+                <child>
+                  <object class="GtkMenuButton" id="volume_menu_button">
+                    <property name="icon-name">audio-volume-high-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Playback Volume: 100%</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="flat"/>
+                      <class name="circular"/>
+                      <class name="status-pill-btn"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
 
             <child>
               <object class="GtkRevealer" id="playback_toolbar_revealer">
@@ -363,12 +476,54 @@
           <object class="GtkOverlay" id="editor_overlay">
             <property name="hexpand">true</property>
             <property name="vexpand">true</property>
+            <style>
+              <class name="reading-surface"/>
+            </style>
             <property name="child">
               <object class="AdwTabView" id="tab_view">
                 <property name="hexpand">true</property>
                 <property name="vexpand">true</property>
               </object>
             </property>
+            <child type="overlay">
+              <object class="GtkRevealer" id="focus_exit_revealer">
+                <property name="reveal-child">false</property>
+                <property name="transition-type">slide-down</property>
+                <property name="transition-duration">180</property>
+                <property name="halign">end</property>
+                <property name="valign">start</property>
+                <property name="margin-top">14</property>
+                <property name="margin-end">18</property>
+                <property name="child">
+                  <object class="GtkBox" id="focus_floating_pill">
+                    <property name="orientation">horizontal</property>
+                    <property name="spacing">4</property>
+                    <style>
+                      <class name="focus-exit-pill"/>
+                    </style>
+                    <child>
+                      <object class="GtkMenuButton" id="focus_comfort_button">
+                        <property name="icon-name">im.zackarious.ReadAloud.reading-comfort-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Reading Comfort &amp; Paper Tints</property>
+                        <style>
+                          <class name="flat"/>
+                          <class name="circular"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="focus_exit_button">
+                        <property name="label" translatable="yes">Exit Focus (Esc)</property>
+                        <property name="tooltip-text" translatable="yes">Exit Full-Screen Focus Mode (Esc or Ctrl+Shift+F)</property>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
             <child type="overlay">
               <object class="GtkBox" id="drop_placeholder">
                 <property name="halign">center</property>
@@ -399,9 +554,9 @@
                 </child>
                 <child>
                   <object class="GtkLabel">
-                    <property name="label" translatable="yes">Drop .txt, .md, .pdf, or .epub files into ReadAloud to import them into tabs.
+                    <property name="label" translatable="yes">Drop .txt, .md, .docx, .pdf, or .epub files into ReadAloud to import them into tabs.
 
-• Compatible with TXT, MD, PDF, and EPUB documents
+• Compatible with TXT, MD, Word DOCX, PDF, and EPUB documents
 • Extracts book chapters into separate tabs
 • Strip brackets, pipes, hashes, stars, -, &gt;, or &lt; on import</property>
                     <property name="justify">center</property>
@@ -475,6 +630,22 @@
             <attribute name="label" translatable="yes">Import Wikipedia Article…</attribute>
             <attribute name="action">win.import-wikipedia</attribute>
           </item>
+          <item>
+            <attribute name="label" translatable="yes">Import Web Article URL…</attribute>
+            <attribute name="action">win.import-web-url</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Export Subtitles (.srt) with Audio</attribute>
+            <attribute name="action">win.export-subtitles</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Loop Playback</attribute>
+            <attribute name="action">win.loop-playback</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Restart Reading from Start</attribute>
+            <attribute name="action">win.restart-from-start</attribute>
+          </item>
         </section>
         <section>
           <submenu>
@@ -495,6 +666,70 @@
               <attribute name="target">demo_3</attribute>
             </item>
           </submenu>
+        </section>
+      </submenu>
+      <submenu>
+        <attribute name="label" translatable="yes">Reading Comfort</attribute>
+        <section>
+          <item>
+            <attribute name="label" translatable="yes">Dyslexia-Friendly Font (OpenDyslexic)</attribute>
+            <attribute name="action">win.dyslexia-font</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Full-Screen Focus Mode</attribute>
+            <attribute name="action">win.focus-mode</attribute>
+          </item>
+        </section>
+        <section>
+          <attribute name="label" translatable="yes">Line &amp; Letter Spacing</attribute>
+          <item>
+            <attribute name="label" translatable="yes">Standard Spacing</attribute>
+            <attribute name="action">win.reading-spacing</attribute>
+            <attribute name="target">normal</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Relaxed (Dyslexia Friendly)</attribute>
+            <attribute name="action">win.reading-spacing</attribute>
+            <attribute name="target">relaxed</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Extra Wide Spacing</attribute>
+            <attribute name="action">win.reading-spacing</attribute>
+            <attribute name="target">wide</attribute>
+          </item>
+        </section>
+        <section>
+          <attribute name="label" translatable="yes">Low-Glare Paper Tint</attribute>
+          <item>
+            <attribute name="label" translatable="yes">System Default</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">default</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Warm Cream</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">cream</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Classic Sepia</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">sepia</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Soft Sage</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">sage</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Calm Sky</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">sky</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Warm Night</attribute>
+            <attribute name="action">win.paper-tint</attribute>
+            <attribute name="target">night</attribute>
+          </item>
         </section>
       </submenu>
       <submenu>

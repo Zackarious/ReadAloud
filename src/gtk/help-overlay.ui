@@ -54,6 +54,13 @@
                 <property name="accelerator">&lt;primary&gt;e</property>
               </object>
             </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes" context="shortcut window">Import Web Article URL</property>
+                <property name="action-name">win.import-web-url</property>
+                <property name="accelerator">&lt;primary&gt;&lt;shift&gt;u</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
@@ -86,6 +93,13 @@
                 <property name="accelerator">&lt;primary&gt;Down</property>
               </object>
             </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes" context="shortcut window">Toggle Loop Playback</property>
+                <property name="action-name">win.loop-playback</property>
+                <property name="accelerator">&lt;primary&gt;l</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
@@ -114,6 +128,20 @@
                 <property name="title" translatable="yes" context="shortcut window">Unwrap / Reflow Text</property>
                 <property name="action-name">win.unwrap-text</property>
                 <property name="accelerator">&lt;primary&gt;&lt;shift&gt;w &lt;primary&gt;j</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes" context="shortcut window">Toggle Dyslexia Font</property>
+                <property name="action-name">win.dyslexia-font</property>
+                <property name="accelerator">&lt;primary&gt;&lt;shift&gt;d</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes" context="shortcut window">Toggle Full-Screen Focus Mode</property>
+                <property name="action-name">win.focus-mode</property>
+                <property name="accelerator">&lt;primary&gt;&lt;shift&gt;f</property>
               </object>
             </child>
           </object>

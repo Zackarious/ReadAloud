@@ -15,6 +15,12 @@
     <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.eye-symbolic.svg">icons/im.zackarious.ReadAloud.eye-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.import-symbolic.svg">icons/im.zackarious.ReadAloud.import-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.drag-drop-symbolic.svg">icons/im.zackarious.ReadAloud.drag-drop-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.reading-comfort-symbolic.svg">icons/im.zackarious.ReadAloud.reading-comfort-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.focus-mode-symbolic.svg">icons/im.zackarious.ReadAloud.focus-mode-symbolic.svg</file>
+  </gresource>
+  <gresource prefix="/im/zackarious/ReadAloud/fonts">
+    <file alias="OpenDyslexic-Regular.otf">fonts/OpenDyslexic-Regular.otf</file>
+    <file alias="OpenDyslexic-Bold.otf">fonts/OpenDyslexic-Bold.otf</file>
   </gresource>
   <gresource prefix="/im/zackarious/ReadAloud/images">
     <file alias="wikipedia-logo.png">icons/wikipedia-logo.png</file>

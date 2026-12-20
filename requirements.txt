@@ -2,3 +2,5 @@ meson-python
 scikit-build
 piper-tts
 requests
+beautifulsoup4
+pypdf

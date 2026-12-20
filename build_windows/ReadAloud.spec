@@ -53,6 +53,7 @@ if sys.platform == "win32":
                 break
 extra_datas = [
     (str(repo_root / "data" / "icons"), "data/icons"),
+    (str(repo_root / "src" / "fonts"), "fonts"),
 ]
 
 # Check for compiled gresource (encapsulate UI definitions to prevent Python namespace collision)
@@ -207,6 +208,10 @@ a = Analysis(
         'src.wikipedia_importer',
         'src.error_logger',
         'src.software_updater',
+        'src.reading_comfort',
+        'src.navigation_session',
+        'src.subtitle_exporter',
+        'src.web_article_importer',
     ],
     hookspath=[],
     hooksconfig={},

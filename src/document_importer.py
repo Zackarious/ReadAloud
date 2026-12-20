@@ -1,8 +1,8 @@
 # src/document_importer.py
-"""Document importer supporting EPUB, PDF, TXT, and MD files.
+"""Document importer supporting EPUB, PDF, DOCX, TXT, and MD files.
 
 Extracts text and chapters into individual tab documents for ReadAloud.
-EPUB extraction uses Python's standard library (zipfile, ElementTree, html.parser).
+EPUB and DOCX extraction use Python's standard library (zipfile, ElementTree, html.parser).
 PDF extraction uses pypdf for text and outline bookmark extraction.
 """
 
@@ -461,10 +461,324 @@ def extract_pdf_chapters(source, filename=None):
     return []
 
 
+def _local_xml_name(tag: str) -> str:
+    """Strips XML namespace URI prefix '{...}' from an ElementTree tag or attribute."""
+    if not tag:
+        return ""
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1]
+    return tag
+
+
+def _get_xml_attr(elem, local_attr_name: str, default: str = "") -> str:
+    """Looks up an XML attribute by local name regardless of namespace prefix."""
+    for k, v in elem.attrib.items():
+        if k == local_attr_name or k.endswith(f"}}{local_attr_name}"):
+            return v
+    return default
+
+
+def _extract_docx_node_text(node) -> str:
+    """Recursively extracts visible text from a WordprocessingML node while skipping deleted revisions."""
+    parts = []
+    skip_tags = {"del", "delText", "instrText", "Fallback", "pict", "pPr", "rPr", "tblPr", "trPr", "tcPr"}
+
+    def walk(el):
+        lname = _local_xml_name(el.tag)
+        if lname in skip_tags:
+            return
+        if lname == "t":
+            if el.text:
+                parts.append(el.text)
+            return
+        if lname == "tab":
+            parts.append(" ")
+            return
+        if lname in ("br", "cr"):
+            parts.append("\n")
+            return
+        for child in el:
+            walk(child)
+
+    walk(node)
+    raw = "".join(parts)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in raw.split("\n")]
+    return "\n".join(ln for ln in lines if ln).strip()
+
+
+def _parse_docx_styles_heading_map(zf: zipfile.ZipFile) -> dict:
+    """Maps styleId -> heading level (1 or 2) from word/styles.xml if present."""
+    heading_map = {}
+    if "word/styles.xml" not in zf.namelist():
+        return heading_map
+
+    try:
+        styles_root = ET.fromstring(zf.read("word/styles.xml"))
+    except Exception:
+        return heading_map
+
+    for style_el in styles_root:
+        if _local_xml_name(style_el.tag) != "style":
+            continue
+        style_id = _get_xml_attr(style_el, "styleId", "").strip()
+        if not style_id:
+            continue
+
+        style_name = ""
+        outline_lvl = None
+        for child in style_el:
+            cname = _local_xml_name(child.tag)
+            if cname == "name":
+                style_name = _get_xml_attr(child, "val", "").strip().lower()
+            elif cname == "pPr":
+                for pchild in child:
+                    if _local_xml_name(pchild.tag) == "outlineLvl":
+                        val_str = _get_xml_attr(pchild, "val", "")
+                        if val_str.isdigit():
+                            outline_lvl = int(val_str)
+
+        sid_low = style_id.lower()
+        if (
+            style_name in ("heading 1", "heading1", "kapitel 1", "titre 1", "título 1")
+            or sid_low in ("heading1", "heading 1", "h1")
+            or outline_lvl == 0
+        ):
+            heading_map[style_id] = 1
+        elif (
+            style_name in ("heading 2", "heading2", "titre 2", "título 2")
+            or sid_low in ("heading2", "heading 2", "h2")
+            or outline_lvl == 1
+        ):
+            heading_map[style_id] = 2
+
+    return heading_map
+
+
+def _extract_docx_table_markdown(tbl_el) -> str:
+    """Formats a WordprocessingML <w:tbl> element into a pipe-delimited Markdown table."""
+    rows_data = []
+    max_cols = 0
+    for child in tbl_el:
+        if _local_xml_name(child.tag) != "tr":
+            continue
+        cells = []
+        for tc in child:
+            if _local_xml_name(tc.tag) != "tc":
+                continue
+            cell_paras = []
+            for tc_child in tc:
+                tc_lname = _local_xml_name(tc_child.tag)
+                if tc_lname == "p":
+                    ptxt = _extract_docx_node_text(tc_child).replace("\n", " ").strip()
+                    if ptxt:
+                        cell_paras.append(ptxt)
+                elif tc_lname == "tbl":
+                    nested = _extract_docx_node_text(tc_child).replace("\n", " ").strip()
+                    if nested:
+                        cell_paras.append(nested)
+            cells.append(" ".join(cell_paras).strip())
+        if any(cells):
+            max_cols = max(max_cols, len(cells))
+            rows_data.append(cells)
+
+    if not rows_data or max_cols == 0:
+        return ""
+
+    md_lines = []
+    for idx, row in enumerate(rows_data):
+        padded = list(row) + [""] * (max_cols - len(row))
+        md_lines.append("| " + " | ".join(padded) + " |")
+        if idx == 0:
+            md_lines.append("| " + " | ".join(["---"] * max_cols) + " |")
+    return "\n".join(md_lines)
+
+
+def extract_docx_chapters(source, filename=None):
+    """Extracts text and optional multi-heading chapters from a Microsoft Word (.docx) file.
+
+    Uses Python's standard library (zipfile + xml.etree.ElementTree) with zero external
+    dependencies so it works identically across Linux Flatpak, AppImage, Windows, and macOS.
+
+    Args:
+        source: bytes, bytearray, io.IOBase, or filesystem path string.
+        filename: Optional filename to derive the base document title.
+
+    Returns:
+        List of tuples: [(chapter_title, chapter_text), ...]
+    """
+    if isinstance(source, (bytes, bytearray)):
+        stream = io.BytesIO(source)
+    elif isinstance(source, io.IOBase):
+        stream = source
+    elif isinstance(source, str) and os.path.isfile(source):
+        with open(source, "rb") as f:
+            stream = io.BytesIO(f.read())
+    else:
+        raise ValueError("Invalid source for DOCX extraction")
+
+    base_doc_name = ""
+    if filename:
+        base_doc_name = os.path.splitext(os.path.basename(filename))[0].strip()
+
+    if not zipfile.is_zipfile(stream):
+        raise ValueError("The provided file is not a valid Word (.docx) archive.")
+
+    stream.seek(0)
+    with zipfile.ZipFile(stream, "r") as zf:
+        namelist = zf.namelist()
+        if "word/document.xml" not in namelist:
+            raise ValueError("Invalid DOCX file: Missing word/document.xml.")
+
+        # 1. Extract optional core metadata title
+        doc_title = ""
+        if "docProps/core.xml" in namelist:
+            try:
+                core_root = ET.fromstring(zf.read("docProps/core.xml"))
+                for elem in core_root.iter():
+                    if _local_xml_name(elem.tag) == "title" and elem.text and elem.text.strip():
+                        cand = elem.text.strip()
+                        if cand.lower() not in ("word document", "document", "untitled"):
+                            doc_title = cand
+                            break
+            except Exception:
+                pass
+        if not doc_title:
+            doc_title = base_doc_name or "Document"
+
+        # 2. Build style heading map (Heading 1 / Heading 2)
+        heading_map = _parse_docx_styles_heading_map(zf)
+
+        # 3. Parse word/document.xml body blocks in reading order
+        doc_root = ET.fromstring(zf.read("word/document.xml"))
+        body_el = None
+        for child in doc_root:
+            if _local_xml_name(child.tag) == "body":
+                body_el = child
+                break
+        if body_el is None:
+            body_el = doc_root
+
+        blocks = []  # List of (heading_level_or_None, text)
+        for el in body_el:
+            lname = _local_xml_name(el.tag)
+            if lname == "p":
+                heading_lvl = None
+                for pchild in el:
+                    if _local_xml_name(pchild.tag) == "pPr":
+                        for prop in pchild:
+                            pname = _local_xml_name(prop.tag)
+                            if pname == "pStyle":
+                                style_id = _get_xml_attr(prop, "val", "").strip()
+                                if style_id in heading_map:
+                                    heading_lvl = heading_map[style_id]
+                                elif style_id.lower() in ("heading1", "heading 1", "h1"):
+                                    heading_lvl = 1
+                                elif style_id.lower() in ("heading2", "heading 2", "h2"):
+                                    heading_lvl = 2
+                            elif pname == "outlineLvl":
+                                val_s = _get_xml_attr(prop, "val", "")
+                                if val_s == "0":
+                                    heading_lvl = 1
+                                elif val_s == "1" and heading_lvl is None:
+                                    heading_lvl = 2
+
+                p_text = _extract_docx_node_text(el)
+                if not p_text:
+                    continue
+                if heading_lvl is not None and len(p_text) > 140:
+                    # Guard against normal body paragraphs accidentally styled as headings
+                    heading_lvl = None
+                blocks.append((heading_lvl, p_text))
+
+            elif lname == "tbl":
+                tbl_md = _extract_docx_table_markdown(el)
+                if tbl_md:
+                    blocks.append((None, tbl_md))
+
+        if not blocks:
+            return []
+
+        # 4. Determine whether to split into multiple chapter tabs
+        h1_count = sum(1 for lvl, _ in blocks if lvl == 1)
+        h2_count = sum(1 for lvl, _ in blocks if lvl == 2)
+        split_level = None
+        if h1_count >= 2:
+            split_level = 1
+        elif h1_count == 0 and h2_count >= 2:
+            split_level = 2
+
+        chapter_regex = re.compile(
+            r"^(?:chapter|part|book|act)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+            re.IGNORECASE,
+        )
+        use_regex_headings = False
+        if split_level is None:
+            regex_matches = sum(
+                1 for lvl, txt in blocks
+                if len(txt) <= 80 and "\n" not in txt and chapter_regex.match(txt)
+            )
+            if regex_matches >= 2:
+                use_regex_headings = True
+
+        if split_level is not None or use_regex_headings:
+            chapters = []
+            preamble_parts = []
+            current_heading = None
+            current_parts = []
+
+            def flush_chapter():
+                if current_heading is None:
+                    return
+                body_str = "\n\n".join(current_parts).strip()
+                if not body_str:
+                    return
+                clean_h = re.sub(r"\s+", " ", current_heading).strip()
+                if doc_title and doc_title.lower() not in clean_h.lower():
+                    tab_title = f"{doc_title} - {clean_h}"
+                else:
+                    tab_title = clean_h
+                chapters.append((tab_title, body_str))
+
+            for lvl, txt in blocks:
+                is_split_heading = (
+                    (split_level is not None and lvl == split_level)
+                    or (use_regex_headings and len(txt) <= 80 and "\n" not in txt and bool(chapter_regex.match(txt)))
+                )
+                if is_split_heading:
+                    if current_heading is None:
+                        preamble_str = "\n\n".join(preamble_parts).strip()
+                        if len(preamble_str) >= 80:
+                            chapters.append((f"{doc_title} - Introduction", preamble_str))
+                    else:
+                        flush_chapter()
+                    current_heading = txt
+                    current_parts = []
+                else:
+                    if current_heading is None:
+                        preamble_parts.append(txt)
+                    else:
+                        current_parts.append(txt)
+
+            flush_chapter()
+            leftover_preamble = "\n\n".join(preamble_parts).strip()
+            if chapters and leftover_preamble and len(leftover_preamble) < 80:
+                # Never silently drop short intro text (e.g. author line): prepend it to the first chapter
+                first_title, first_body = chapters[0]
+                chapters[0] = (first_title, f"{leftover_preamble}\n\n{first_body}")
+            if len(chapters) >= 2:
+                return chapters
+
+        # Single-tab Word document
+        full_text = "\n\n".join(txt for _, txt in blocks if txt).strip()
+        if full_text:
+            return [(doc_title, full_text)]
+        return []
+
+
 def load_document_chapters(source, filename=None, raw_bytes=None):
     """Loads a document and extracts its chapters.
 
-    Supports .epub, .pdf, .txt, .md.
+    Supports .epub, .pdf, .docx, .txt, .md.
 
     Args:
         source: GFile, path string, or None if raw_bytes is provided.
@@ -502,6 +816,8 @@ def load_document_chapters(source, filename=None, raw_bytes=None):
         return extract_epub_chapters(data, filename=filename)
     elif ext == '.pdf':
         return extract_pdf_chapters(data, filename=filename)
+    elif ext == '.docx':
+        return extract_docx_chapters(data, filename=filename)
     elif ext in ('.txt', '.md'):
         try:
             text = data.decode('utf-8')

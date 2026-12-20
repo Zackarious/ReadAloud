@@ -42,6 +42,11 @@ readaloud_sources = [
   'wikipedia_importer.py',
   'error_logger.py',
   'software_updater.py',
+  'reading_comfort.py',
+  'navigation_session.py',
+  'subtitle_exporter.py',
+  'web_article_importer.py',
 ]
 
 install_data(readaloud_sources, install_dir: moduledir)
+install_subdir('fonts', install_dir: moduledir)

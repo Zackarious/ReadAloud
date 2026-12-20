@@ -50,6 +50,46 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.2 - (19 December 2026)</em></p>
+<p>Version 1.9.2 delivers three major usability expansions—Accessibility &amp; Reading Comfort (offline OpenDyslexic font, adjustable spacing, 6 low-glare paper tints, and Full-Screen Focus Mode), Navigation &amp; Session Continuity (live word count and duration clock, timeline scrubber, click-any-word live jump, in-app volume slider, loop with pause gap, and persistent bookmarks), and Import &amp; Export Expansion (Microsoft Word .docx import, time-synced .srt subtitle export, and general web article URL extraction)—alongside Flatpak PDF drag-and-drop fixes, preselected import tag-stripping checkboxes, GTK 4.22 paper-tint rendering fixes, and timeline scrubbing reliability improvements.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Conflicting Gtk.GestureClick on Timeline Scrubber &amp; Boolean Drag Lock (src/window.py):</em> Removed the secondary Gtk.GestureClick controller and _is_scrubbing_timeline boolean flag from timeline_scale. <em>Reason:</em> GtkScale's internal drag gesture cancelled secondary click gestures without emitting released, which could leave the timeline knob frozen at 0% while playback continued; replaced with direct change-value handling and a self-expiring monotonic guard.</li>
+  <li><em>Unchecked-by-Default Import Tag-Stripping Checkboxes (src/window.py):</em> Removed the default unchecked initial state for the 5 tag-removal checkboxes in _create_tag_stripping_checkbox_box(). <em>Reason:</em> Users regularly wanted tags removed on import and had to click Select All every time; all 5 checkboxes now start preselected so users simply untick any option they want to keep.</li>
+  <li><em>Unconditional clean_all_tags Override in Multi-Chapter Tab Creation (src/window.py):</em> Removed forced tag stripping when importing chapters via create_new_tab() with user-selected checkbox options. <em>Reason:</em> Respecting unticked checkboxes across every chapter tab prevents accidentally stripping brackets or symbols the user chose to preserve.</li>
+  <li><em>XML-Only Style Classes on @Gtk.Template Children (src/window.py):</em> Removed reliance solely on window.ui style class declarations for reading surfaces and comfort controls. <em>Reason:</em> GTK 4.22 (GNOME 50 Flatpak) dropped certain template child style classes during binding, preventing Low-Glare Paper Tints from visually updating the editor canvas.</li>
+  <li><em>Gettext Underscore Shadowing in Drop Handler (src/window.py):</em> Removed unused _ tuple unpacking in _on_files_dropped() that shadowed gettext _(). <em>Reason:</em> Triggered TypeError: 'str' object is not callable when displaying error dialogs for unreadable or scanned PDF files.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Accessibility &amp; Reading Comfort Suite (src/reading_comfort.py &amp; src/fonts/):</em> Bundled offline OpenDyslexic-Regular.otf, OpenDyslexic-Bold.otf, and OFL.txt inside GResource with cross-platform runtime font registration, toggleable Dyslexia-Friendly Font (Ctrl+Shift+D), 3 line/letter spacing presets (Standard, Relaxed, Wide), 6 low-glare paper tints (System Default, Warm Cream, Classic Sepia, Soft Sage, Calm Sky, Warm Night), Full-Screen Focus Mode (Ctrl+Shift+F) with centered reading margins and floating Exit Focus pill, and SIL OFL v1.1 attribution in the About dialog. <em>Reason:</em> Reduces visual fatigue and improves readability for dyslexic and long-form readers completely offline.</li>
+  <li><em>Navigation &amp; Session Continuity Suite (src/navigation_session.py):</em> Added live word count and speed-adjusted speaking duration clock, interactive timeline scrub bar, Click-Any-Word live playback jump in HighlightTextView, live in-app volume slider (GStreamer and SoundDevice backends), Loop Playback with configurable 0–600s pause gap (Ctrl+L), Restart from Start action, and atomic session.json persistence restoring open tabs and reading bookmarks across restarts. <em>Reason:</em> Gives users instant control over playback position, volume, and study sessions without losing their place.</li>
+  <li><em>Microsoft Word (.docx) Document &amp; Chapter Importer (src/document_importer.py):</em> Added pure-Python stdlib zipfile + ElementTree .docx parsing supporting Heading 1 / Heading 2 / Chapter-pattern multi-tab splitting, Markdown table extraction, ignored deleted track-change revisions (&lt;w:delText&gt;), and short preamble retention with zero new third-party dependencies. <em>Reason:</em> Enables direct drag-and-drop and File Open support for Word documents identically across Linux, Flatpak, AppImage, Windows, and macOS.</li>
+  <li><em>Time-Synced SubRip (.srt) Subtitle Exporter (src/subtitle_exporter.py &amp; src/reader.py):</em> Added sentence-aware, balanced two-line (up to 42 chars/line) .srt caption generation from Piper word_timings (with text/duration fallback), Menu -&gt; Tools -&gt; Export Subtitles (.srt) with Audio toggle, checkbox inside the multi-tab Export Audio dialog, and a standalone SubRip Subtitles Only (*.srt) save filter. <em>Reason:</em> Lets creators pair exported MP3/WAV narration directly with accurate time-synced captions for videos and accessibility tools.</li>
+  <li><em>General Web Article URL Extractor (src/web_article_importer.py &amp; win.import-web-url):</em> Added Reader-View prose extraction for any http(s) news, blog, or documentation URL (using requests/BeautifulSoup with stdlib fallbacks), stripping menus, cookie banners, sidebars, comments, and scripts, accessible via Menu -&gt; Tools -&gt; Import Web Article URL… (Ctrl+Shift+U), a quick button in the Wikipedia dialog, or automatically when pasting a non-Wikipedia URL into the Wikipedia box. <em>Reason:</em> Allows users to listen to web articles directly in distraction-free tabs.</li>
+  <li><em>Flatpak pypdf Dependency (pip-dependencies.json &amp; build_flatpak/pip-dependencies.json):</em> Added python3-pypdf (pypdf-7.4.2) wheel metadata (also updated in requirements.txt and build_linux/build_deb.sh). <em>Reason:</em> Restores PDF text extraction and drag-and-drop support inside Flatpak sandboxes.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Timeline Scrubbing &amp; Post-Seek Pre-Roll Stability (src/window.py, src/audio_backend.py, src/reader.py):</em> Switched timeline scrubbing to GtkScale's user-only change-value signal with 60 ms drag coalescing, a 250 ms monotonic guard, 450 ms GStreamer post-seek target retention, and phonetic-weight total duration extrapolation while preserving SoundDevice's 0.2s end-clamp. <em>Reason:</em> Keeps the timeline knob smooth and synchronized during rapid scrubbing and seeking across audio backends.</li>
+  <li><em>PDF/DOCX Import Validation &amp; Error Alerts (src/window.py &amp; src/window.ui):</em> Expanded SUPPORTED_EXTS to include .docx, updated Open File filters (Books, Word &amp; PDF), added clear error alerts for unreadable, encrypted, or scanned image-only PDFs, and preselected all 5 tag-stripping checkboxes with an initial Deselect All button label. <em>Reason:</em> Eliminates silent import failures and reduces repetitive clicks when importing formatted documents.</li>
+  <li><em>Build Configuration, Shortcuts &amp; GResource Registration (src/meson.build, build_windows/ReadAloud.spec, src/readaloud.gresource.xml, src/gtk/help-overlay.ui):</em> Registered reading_comfort.py, navigation_session.py, subtitle_exporter.py, and web_article_importer.py, embedded OpenDyslexic fonts and new symbolic icons, and documented Ctrl+Shift+D, Ctrl+Shift+F, Ctrl+L, and Ctrl+Shift+U shortcuts. <em>Reason:</em> Ensures all new modules, fonts, icons, and shortcuts package cleanly across every platform.</li>
+  <li><em>Automated Regression Test Suite Expansion (429 Tests):</em> Added tests/test_reading_comfort.py, tests/test_navigation_session.py, and tests/test_import_export_expansion.py and updated tests/test_drag_and_drop.py (using sample.zip as unsupported extension) to reach 429 passing tests across 35 modules (0 failures). <em>Reason:</em> Verifies accessibility styling, timeline seeking, session bookmarks, .docx parsing, .srt generation, and web extraction against regressions.</li>
+  <li><em>Documentation &amp; Wikimedia User-Agent Updates (README.md &amp; src/wikipedia_importer.py):</em> Updated ReadAloud/1.9.2 User-Agent header, refreshed feature documentation, keyboard shortcuts, test metrics, repository structure, and 1.9.2 release download links. <em>Reason:</em> Keeps user documentation and API headers strictly synchronized with Version 1.9.2.</li>
+  <li><em>Application Version Increment (1.9.2):</em> Incremented application version by 0.0.1 to 1.9.2 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the 19 December 2026 release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Reading Comfort Popover &amp; Focus Mode Floating Pill:</em> Added header bar buttons and custom symbolic icons (reading-comfort-symbolic, focus-mode-symbolic) opening a swatch-based paper tint, spacing, and OpenDyslexic font popover, plus a floating Exit Focus (Esc) pill in Full-Screen Focus Mode. <em>Reason:</em> Places eye-comfort and distraction-free controls one click away without cluttering the writing canvas.</li>
+  <li><em>Bottom Status &amp; Timeline Scrub Bar:</em> Added a streamlined status_timeline_bar above the playback controls featuring a Restart-from-Start button, live word count / remaining duration clock, interactive timeline scrub bar, Loop + Pause Gap popover button, and live volume slider popover. <em>Reason:</em> Consolidates reading progress, navigation, looping, and volume controls into a compact Libadwaita control strip.</li>
+  <li><em>GTK 4.22 Paper Tint Style Invalidation Fix:</em> Attached .reading-surface and dynamically toggled .paper-tint-*, .dyslexia-font-active, and .spacing-* CSS classes on both ReadAloudWindow and editor_overlay using GTK4-valid line-height/letter-spacing properties and TextView pixel spacing. <em>Reason:</em> Ensures selecting any Low-Glare Paper Tint updates the reading canvas immediately in GNOME 50 Flatpak builds.</li>
+  <li><em>Updated Empty-Tab Dropzone &amp; Preselected Import Dialog:</em> Updated drop_placeholder text to advertise TXT, MD, Word DOCX, PDF, and EPUB support and switched the import tag-stripping dialog to open with all 5 checkboxes ticked and the toggle button displaying Deselect All. <em>Reason:</em> Gives clear, accurate visual guidance on supported formats and default import cleanup behavior.</li>
+</ul>
+
 <p><em>Version 1.9.1 - (8 December 2026)</em></p>
 <p>Version 1.9.1 overhauls the standalone Linux AppImage packaging architecture with a 100% self-contained CPython 3.12 runtime, bundled PyGObject/PyCairo bindings, multi-architecture lib64 GObject Introspection typelib discovery, and cross-distro fallback SONAME libraries so ReadAloud launches and synthesizes speech out-of-the-box on modern and rolling Linux distributions (including Ultramarine Linux and Fedora running Python 3.15, Debian 13, and Arch Linux) without relying on host Python packages, and refines GitHub documentation layout with 20% more compact walkthrough screenshots.</p>
 
@@ -1317,6 +1357,21 @@ Source: https://thenounproject.com/icon/drag-and-drop-8117670/
 
 These icons are used with attribution as required. No modifications have been \
 made to the original icon designs.
+
+────────────────────────────────────────────────────────────────────────
+
+4. Bundled Accessibility Font: OpenDyslexic (SIL Open Font License v1.1)
+
+ReadAloud bundles the OpenDyslexic typeface (Regular and Bold) offline to \
+assist readers with dyslexia and visual crowding.
+
+Copyright (c) 2012-2019, Abbie Gonzalez (https://opendyslexic.org), with \
+Reserved Font Name OpenDyslexic.
+Font Repository: https://github.com/antijingoist/opendyslexic
+License: SIL Open Font License, Version 1.1 (https://openfontlicense.org)
+
+The OpenDyslexic font files are distributed unmodified under the terms of the \
+SIL Open Font License v1.1, full text included in src/fonts/OFL.txt.
 """
 
 APP_DESCRIPTION = (
@@ -1680,7 +1735,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.1 - (8 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.2 - (19 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -1786,7 +1841,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.1 - (8 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.2 - (19 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2041,6 +2096,7 @@ class AboutReadAloudWindow(Adw.Window):
             (_("Designers"), [
                 ("Asam Munir (UI Icons)", "https://dribbble.com/asammunir"),
                 ("Trimanggolo Mulyo (Drag and Drop Icon)", "https://thenounproject.com/icon/drag-and-drop-8117670/"),
+                ("Abbie Gonzalez (OpenDyslexic Font)", "https://opendyslexic.org"),
             ]),
             (_("Speech Engine and Voice Models"), [
                 ("Piper Neural Text-to-Speech Engine", "https://github.com/rhasspy/piper"),
@@ -2055,6 +2111,7 @@ class AboutReadAloudWindow(Adw.Window):
             (_("Open Source Licenses"), [
                 ("GNU General Public License v3.0", "https://www.gnu.org/licenses/gpl-3.0.txt"),
                 ("The MIT License", "https://opensource.org/licenses/MIT"),
+                ("SIL Open Font License v1.1", "https://openfontlicense.org"),
             ]),
         ]
 
@@ -2119,7 +2176,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.1"):
+    def __init__(self, version: str = "1.9.2"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2142,6 +2199,10 @@ class ReadAloudApplication(Adw.Application):
         self.set_accels_for_action("win.new-tab", ["<primary>t"])
         self.set_accels_for_action("win.close-tab", ["<primary>w"])
         self.set_accels_for_action("win.unwrap-text", ["<primary><shift>w", "<primary>j"])
+        self.set_accels_for_action("win.dyslexia-font", ["<primary><shift>d"])
+        self.set_accels_for_action("win.focus-mode", ["<primary><shift>f"])
+        self.set_accels_for_action("win.loop-playback", ["<primary>l"])
+        self.set_accels_for_action("win.import-web-url", ["<primary><shift>u"])
 
     def _on_quit_action(self, *args):
         try:
@@ -2234,7 +2295,7 @@ class ReadAloudApplication(Adw.Application):
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.1"),
+            current_version=getattr(self, "app_version", "1.9.2"),
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2282,4 +2343,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.1")
+    main("1.9.2")

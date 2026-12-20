@@ -7,7 +7,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_DIR="${REPO_ROOT}/build-deb"
 DIST_DIR="${REPO_ROOT}/dist"
 STAGING_DIR="${DIST_DIR}/staging-deb"
-DEB_NAME="readaloud_1.9.1_amd64.deb"
+DEB_NAME="readaloud_1.9.2_amd64.deb"
 
 echo "=== Building ReadAloud Debian (.deb) Package ==="
 
@@ -38,7 +38,10 @@ python3 -m venv --system-site-packages "${VENV_DIR}"
     "onnxruntime>=1.16.0" \
     "sounddevice>=0.4.6" \
     "numpy>=1.24.0" \
-    "pathvalidate>=3.3.1" || true
+    "pathvalidate>=3.3.1" \
+    "pypdf>=4.0.0" \
+    "beautifulsoup4>=4.12.0" \
+    "requests>=2.31.0" || true
 
 # Strip unneeded venv binaries, include headers, and pycache to reduce size
 rm -rf "${VENV_DIR}/bin" "${VENV_DIR}/include" "${VENV_DIR}/share"
