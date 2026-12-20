@@ -79,7 +79,7 @@ class TestAboutWindow(unittest.TestCase):
         self.assertEqual(about.props.website, 'https://github.com/Zackarious/ReadAloud')
         self.assertEqual(about.props.issue_url, 'https://github.com/Zackarious/ReadAloud/issues')
         self.assertEqual(about.props.comments, APP_DESCRIPTION)
-        self.assertEqual(about.props.version, 'Version 1.9.3 - (20 December 2026)')
+        self.assertEqual(about.props.version, 'Version 1.9.4 - (20 December 2026)')
         self.assertEqual(about.props.default_width, 600)
         self.assertEqual(about.props.default_height, 680)
 
@@ -169,6 +169,7 @@ class TestAboutWindow(unittest.TestCase):
                 child = child.get_next_sibling()
         collect_labels(about.changelogs_page)
         joined = "\n".join(labels)
+        self.assertIn("Version 1.9.4 - (20 December 2026)", joined)
         self.assertIn("Version 1.9.3 - (20 December 2026)", joined)
         self.assertIn("Version 1.9.2 - (19 December 2026)", joined)
         self.assertIn("Version 1.9.1 - (8 December 2026)", joined)
@@ -213,7 +214,7 @@ class TestAboutWindow(unittest.TestCase):
         from src.main import CrashReportDialog
         sample_crash = {
             "pid": 123456,
-            "version": "1.9.3",
+            "version": "1.9.4",
             "start_time": "2026-12-20T10:00:00Z",
             "state": "synthesizing",
             "activity": {
@@ -230,6 +231,50 @@ class TestAboutWindow(unittest.TestCase):
         self.assertIn("en_GB-alba-medium", report)
         self.assertIn("35000", report)
         self.assertIn("https://github.com/Zackarious/ReadAloud/issues", report)
+
+    def test_about_page_donate_button_and_dialog(self):
+        """Verify the About page includes a Donate button opening DonateDialog with all 5 wallet addresses."""
+        from src.main import DonateDialog, DONATION_WALLETS
+        app = ReadAloudApplication()
+        about = app._create_about_window()
+
+        donate_buttons = []
+        def find_buttons(widget):
+            if isinstance(widget, Gtk.Button) and widget.get_label() == "Donate":
+                donate_buttons.append(widget)
+            child = widget.get_first_child()
+            while child:
+                find_buttons(child)
+                child = child.get_next_sibling()
+
+        find_buttons(about.about_page)
+        self.assertEqual(len(donate_buttons), 1)
+
+        dlg = DonateDialog()
+        self.assertEqual(dlg.get_title(), "Donate to ReadAloud")
+        expected = {
+            "Bitcoin (BTC)": "bc1p4rjqrtmek3646a5ky0svhs72j5v6ywg3z2lyfv63hj5falpasexqakc4un",
+            "Ethereum (ETH)": "0x4Ee7d442f6733B77FC69a68DD2e842d2c8F83Ea5",
+            "Bitcoin Cash (BCH)": "bitcoincash:qq8ul74cmc2h5gj4xgvu2cnz3jd75h0kngy96zjr8x",
+            "Monero (XMR)": "45af9TCTM6Y19ZAJgwZySWg4gfka962mD4vj8AR43An12L3bVr9bHzjgvCyCDrCs3hAh8AgBjttzwcUUnjRDZmyGQ6JRMJA",
+            "Dogecoin (DOGE)": "DJFkKTr84v3GbEFr78MQFtQT2yjKKRCJ2d",
+        }
+        self.assertEqual(dict(DONATION_WALLETS), expected)
+
+        labels = []
+        def collect_labels(widget):
+            if isinstance(widget, Gtk.Label):
+                labels.append(widget.get_text())
+            child = widget.get_first_child()
+            while child:
+                collect_labels(child)
+                child = child.get_next_sibling()
+        collect_labels(dlg)
+        joined = "\n".join(labels)
+        self.assertIn("Help the project grow, any donation of any amount would be welcome", joined)
+        for name, addr in expected.items():
+            self.assertIn(name, joined)
+            self.assertIn(addr, joined)
 
 
 if __name__ == '__main__':

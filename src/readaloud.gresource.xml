@@ -25,5 +25,10 @@
   <gresource prefix="/im/zackarious/ReadAloud/images">
     <file alias="wikipedia-logo.png">icons/wikipedia-logo.png</file>
     <file preprocess="xml-stripblanks" alias="im.zackarious.ReadAloud.svg">icons/im.zackarious.ReadAloud.svg</file>
+    <file preprocess="xml-stripblanks" alias="crypto-btc.svg">icons/crypto-btc.svg</file>
+    <file preprocess="xml-stripblanks" alias="crypto-eth.svg">icons/crypto-eth.svg</file>
+    <file preprocess="xml-stripblanks" alias="crypto-bch.svg">icons/crypto-bch.svg</file>
+    <file preprocess="xml-stripblanks" alias="crypto-xmr.svg">icons/crypto-xmr.svg</file>
+    <file preprocess="xml-stripblanks" alias="crypto-doge.svg">icons/crypto-doge.svg</file>
   </gresource>
 </gresources>

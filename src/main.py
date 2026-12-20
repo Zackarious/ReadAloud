@@ -50,6 +50,31 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.4 - (20 December 2026)</em></p>
+<p>Version 1.9.4 adds a Donate button to the About page opening a native Support ReadAloud dialog with five cryptocurrency receive wallet addresses, one-click copy buttons with toast confirmation, and bundled full-color offline SVG currency icons.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>None in this release.</em> All existing About page links, Update checks, Error Log viewer, and application features remain intact.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Donate Button &amp; Support ReadAloud Dialog (src/main.py):</em> Added a centered pill Donate button ("Help the project grow, any donation of any amount would be welcome") on the About page opening DonateDialog with selectable, wrapped receive wallet addresses and one-click clipboard copy buttons for Bitcoin (BTC), Ethereum (ETH), Bitcoin Cash (BCH), Monero (XMR), and Dogecoin (DOGE), paired with Adw.Toast confirmation. <em>Reason:</em> Gives users who enjoy ReadAloud an easy, privacy-friendly way to support ongoing development directly inside the app.</li>
+  <li><em>Bundled Full-Color Offline Crypto SVG Icons (src/icons/crypto-*.svg &amp; src/readaloud.gresource.xml):</em> Created and embedded five 32×32 brand-color vector icons (crypto-btc.svg, crypto-eth.svg, crypto-bch.svg, crypto-xmr.svg, crypto-doge.svg) under /im/zackarious/ReadAloud/images with create_crypto_icon_image() lookup and source-tree fallback. <em>Reason:</em> Makes each wallet row instantly recognizable with zero network requests across Linux, Flatpak, AppImage, Windows, and macOS.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>About Window Tests, Documentation &amp; Wikimedia User-Agent (tests/test_about_window.py, README.md, src/wikipedia_importer.py):</em> Added test_about_page_donate_button_and_dialog verifying the Donate button, message, and all five exact wallet addresses (431 total tests across 35 modules), updated README.md download links and What's New in Version 1.9.4, and updated User-Agent to ReadAloud/1.9.4. <em>Reason:</em> Protects donation wallet accuracy and keeps documentation synchronized with Version 1.9.4.</li>
+  <li><em>Application Version Increment (1.9.4):</em> Incremented application version by 0.0.1 to 1.9.4 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the 20 December 2026 release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Support ReadAloud Wallet Cards with Currency Icons:</em> Styled each cryptocurrency wallet in its own rounded Libadwaita card with a 28×28 full-color SVG emblem beside the currency name, monospace selectable address text, and a circular copy button. <em>Reason:</em> Provides a clean, trustworthy, and visually balanced donation experience matching the rest of ReadAloud.</li>
+</ul>
+
 <p><em>Version 1.9.3 - (20 December 2026)</em></p>
 <p>Version 1.9.3 fixes the Import from Wikipedia dialog width overflow that triggered AdwFloatingSheet exceeds AdwBreakpointBin width warnings on GTK 4 / Libadwaita desktops when opening the dialog or loading long trending article titles, redesigns the empty-tab Drag &amp; Drop welcome card with a cleaner layout and individual file-type pill badges, and simplifies the close-window audio prompt into a friendlier two-step "Save Audio Before Closing?" flow.</p>
 
@@ -1762,13 +1787,169 @@ class CrashReportDialog(Adw.Window):
         log_dialog.present()
 
 
+DONATION_WALLETS = [
+    ("Bitcoin (BTC)", "bc1p4rjqrtmek3646a5ky0svhs72j5v6ywg3z2lyfv63hj5falpasexqakc4un"),
+    ("Ethereum (ETH)", "0x4Ee7d442f6733B77FC69a68DD2e842d2c8F83Ea5"),
+    ("Bitcoin Cash (BCH)", "bitcoincash:qq8ul74cmc2h5gj4xgvu2cnz3jd75h0kngy96zjr8x"),
+    ("Monero (XMR)", "45af9TCTM6Y19ZAJgwZySWg4gfka962mD4vj8AR43An12L3bVr9bHzjgvCyCDrCs3hAh8AgBjttzwcUUnjRDZmyGQ6JRMJA"),
+    ("Dogecoin (DOGE)", "DJFkKTr84v3GbEFr78MQFtQT2yjKKRCJ2d"),
+]
+
+
+DONATION_WALLET_ICONS = {
+    "Bitcoin (BTC)": "crypto-btc.svg",
+    "Ethereum (ETH)": "crypto-eth.svg",
+    "Bitcoin Cash (BCH)": "crypto-bch.svg",
+    "Monero (XMR)": "crypto-xmr.svg",
+    "Dogecoin (DOGE)": "crypto-doge.svg",
+}
+
+
+def create_crypto_icon_image(currency_name: str, pixel_size: int = 28) -> Gtk.Image:
+    """Loads a full-color cryptocurrency SVG icon from GResource (with source-tree fallback)."""
+    import os
+    filename = DONATION_WALLET_ICONS.get(currency_name)
+    if filename:
+        res_path = f"/im/zackarious/ReadAloud/images/{filename}"
+        try:
+            img = Gtk.Image.new_from_resource(res_path)
+            img.set_pixel_size(pixel_size)
+            img.set_valign(Gtk.Align.CENTER)
+            return img
+        except Exception:
+            pass
+        local_path = os.path.join(os.path.dirname(__file__), "icons", filename)
+        if os.path.isfile(local_path):
+            img = Gtk.Image.new_from_file(local_path)
+            img.set_pixel_size(pixel_size)
+            img.set_valign(Gtk.Align.CENTER)
+            return img
+    fallback = Gtk.Image.new_from_icon_name("emblem-favorite-symbolic")
+    fallback.set_pixel_size(pixel_size)
+    fallback.set_valign(Gtk.Align.CENTER)
+    return fallback
+
+
+class DonateDialog(Adw.Window):
+    """Native Libadwaita dialog displaying cryptocurrency donation wallet addresses."""
+
+    def __init__(self, transient_for=None, **kwargs):
+        super().__init__(**kwargs)
+        self.set_title(_("Donate to ReadAloud"))
+        self.set_default_size(560, 560)
+        self.set_modal(True)
+        if transient_for:
+            self.set_transient_for(transient_for)
+
+        self._toast_overlay = Adw.ToastOverlay()
+        self.set_content(self._toast_overlay)
+
+        toolbar_view = Adw.ToolbarView()
+        self._toast_overlay.set_child(toolbar_view)
+
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle.new(_("Support ReadAloud"), _("Donations")))
+        toolbar_view.add_top_bar(header)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        toolbar_view.set_content(scroll)
+
+        clamp = Adw.Clamp(maximum_size=520, tightening_threshold=420)
+        scroll.set_child(clamp)
+
+        content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        content_box.set_margin_top(20)
+        content_box.set_margin_bottom(24)
+        content_box.set_margin_start(16)
+        content_box.set_margin_end(16)
+        clamp.set_child(content_box)
+
+        intro_label = Gtk.Label(
+            label=_("Help the project grow, any donation of any amount would be welcome.")
+        )
+        intro_label.add_css_class("title-4")
+        intro_label.set_justify(Gtk.Justification.CENTER)
+        intro_label.set_wrap(True)
+        intro_label.set_max_width_chars(46)
+        content_box.append(intro_label)
+
+        sub_label = Gtk.Label(
+            label=_("Click the copy button beside any address below to copy it to your clipboard.")
+        )
+        sub_label.add_css_class("caption")
+        sub_label.add_css_class("dim-label")
+        sub_label.set_justify(Gtk.Justification.CENTER)
+        sub_label.set_wrap(True)
+        content_box.append(sub_label)
+
+        prefs_group = Adw.PreferencesGroup(title=_("Receive Wallet Addresses"))
+        content_box.append(prefs_group)
+
+        for currency_name, address in DONATION_WALLETS:
+            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            card_box.add_css_class("card")
+            card_box.set_margin_bottom(10)
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            inner.set_margin_top(10)
+            inner.set_margin_bottom(10)
+            inner.set_margin_start(12)
+            inner.set_margin_end(12)
+            card_box.append(inner)
+
+            top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            coin_icon = create_crypto_icon_image(currency_name, pixel_size=28)
+            top_row.append(coin_icon)
+
+            currency_lbl = Gtk.Label(label=currency_name)
+            currency_lbl.add_css_class("heading")
+            currency_lbl.set_halign(Gtk.Align.START)
+            currency_lbl.set_valign(Gtk.Align.CENTER)
+            currency_lbl.set_hexpand(True)
+            top_row.append(currency_lbl)
+
+            copy_btn = Gtk.Button.new_from_icon_name("edit-copy-symbolic")
+            copy_btn.add_css_class("flat")
+            copy_btn.add_css_class("circular")
+            copy_btn.set_tooltip_text(_("Copy {name} address").format(name=currency_name))
+            copy_btn.connect(
+                "clicked",
+                lambda _btn, name=currency_name, addr=address: self._copy_address(name, addr),
+            )
+            top_row.append(copy_btn)
+            inner.append(top_row)
+
+            addr_lbl = Gtk.Label(label=address)
+            addr_lbl.add_css_class("monospace")
+            addr_lbl.add_css_class("caption")
+            addr_lbl.add_css_class("dim-label")
+            addr_lbl.set_halign(Gtk.Align.START)
+            addr_lbl.set_xalign(0.0)
+            addr_lbl.set_wrap(True)
+            addr_lbl.set_wrap_mode(Pango.WrapMode.CHAR)
+            addr_lbl.set_selectable(True)
+            inner.append(addr_lbl)
+
+            prefs_group.add(card_box)
+
+    def _copy_address(self, currency_name, address):
+        display = Gdk.Display.get_default()
+        if display:
+            clipboard = display.get_clipboard()
+            clipboard.set(address)
+        toast = Adw.Toast.new(_("Copied {name} address").format(name=currency_name))
+        toast.set_timeout(2)
+        self._toast_overlay.add_toast(toast)
+
+
 class AboutReadAloudWindow(Adw.Window):
     """Condensed About ReadAloud window featuring sub-tabs matching GNOME HIG."""
 
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.3 - (20 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.4 - (20 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -1874,7 +2055,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.3 - (20 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.4 - (20 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -1920,6 +2101,28 @@ class AboutReadAloudWindow(Adw.Window):
         links_box.append(updates_btn)
         links_box.append(error_log_btn)
         box.append(links_box)
+
+        # Donation Callout
+        donate_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        donate_box.set_halign(Gtk.Align.CENTER)
+        donate_box.set_margin_top(6)
+
+        donate_btn = Gtk.Button(label=_("Donate"))
+        donate_btn.add_css_class("pill")
+        donate_btn.add_css_class("suggested-action")
+        donate_btn.set_halign(Gtk.Align.CENTER)
+        donate_btn.set_tooltip_text(_("Support ReadAloud with a Bitcoin, Ethereum, Bitcoin Cash, Monero, or Dogecoin donation"))
+        donate_btn.connect("clicked", lambda *_: DonateDialog(transient_for=self).present())
+        donate_box.append(donate_btn)
+
+        donate_caption = Gtk.Label(label=_("Help the project grow, any donation of any amount would be welcome"))
+        donate_caption.add_css_class("caption")
+        donate_caption.add_css_class("dim-label")
+        donate_caption.set_justify(Gtk.Justification.CENTER)
+        donate_caption.set_wrap(True)
+        donate_box.append(donate_caption)
+
+        box.append(donate_box)
 
         # Copyright & Disclaimer
         legal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -2209,7 +2412,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.3"):
+    def __init__(self, version: str = "1.9.4"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2328,7 +2531,7 @@ class ReadAloudApplication(Adw.Application):
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.3"),
+            current_version=getattr(self, "app_version", "1.9.4"),
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2376,4 +2579,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.3")
+    main("1.9.4")

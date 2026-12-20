@@ -73,6 +73,29 @@
   </developer>
 
   <releases>
+    <release version="1.9.4" date="2026-12-20">
+      <description>
+        <p>Version 1.9.4 adds a Donate button to the About page opening a native Support ReadAloud dialog with five cryptocurrency receive wallet addresses, one-click copy buttons with toast confirmation, and bundled full-color offline SVG currency icons.</p>
+        <p>Features and Fixes Removed:</p>
+        <ul>
+          <li>None in this release. All existing About page links, Update checks, Error Log viewer, and application features remain intact.</li>
+        </ul>
+        <p>Features and Fixes Added:</p>
+        <ul>
+          <li>Donate Button and Support ReadAloud Dialog (src/main.py): Added a centered pill Donate button ("Help the project grow, any donation of any amount would be welcome") on the About page opening DonateDialog with selectable, wrapped receive wallet addresses and one-click clipboard copy buttons for Bitcoin (BTC), Ethereum (ETH), Bitcoin Cash (BCH), Monero (XMR), and Dogecoin (DOGE), paired with Adw.Toast confirmation. Reason: Gives users who enjoy ReadAloud an easy, privacy-friendly way to support ongoing development directly inside the app.</li>
+          <li>Bundled Full-Color Offline Crypto SVG Icons (src/icons/crypto-*.svg and src/readaloud.gresource.xml): Created and embedded five 32x32 brand-color vector icons (crypto-btc.svg, crypto-eth.svg, crypto-bch.svg, crypto-xmr.svg, crypto-doge.svg) under /im/zackarious/ReadAloud/images with create_crypto_icon_image() lookup and source-tree fallback. Reason: Makes each wallet row instantly recognizable with zero network requests across Linux, Flatpak, AppImage, Windows, and macOS.</li>
+        </ul>
+        <p>Features and Fixes Updated:</p>
+        <ul>
+          <li>About Window Tests, Documentation and Wikimedia User-Agent: Added test_about_page_donate_button_and_dialog verifying the Donate button, message, and all five exact wallet addresses (431 total tests across 35 modules), updated README.md download links and What's New in Version 1.9.4, and updated User-Agent to ReadAloud/1.9.4. Reason: Protects donation wallet accuracy and keeps documentation synchronized with Version 1.9.4.</li>
+          <li>Application Version Increment (1.9.4): Incremented application version by 0.0.1 to 1.9.4 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. Reason: Adheres to semantic versioning standards for the 20 December 2026 release.</li>
+        </ul>
+        <p>Visual Changes and UI Updates:</p>
+        <ul>
+          <li>Support ReadAloud Wallet Cards with Currency Icons: Styled each cryptocurrency wallet in its own rounded Libadwaita card with a 28x28 full-color SVG emblem beside the currency name, monospace selectable address text, and a circular copy button. Reason: Provides a clean, trustworthy, and visually balanced donation experience matching the rest of ReadAloud.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.9.3" date="2026-12-20">
       <description>
         <p>Version 1.9.3 fixes the Import from Wikipedia dialog width overflow that triggered AdwFloatingSheet exceeds AdwBreakpointBin width warnings on GTK 4 and Libadwaita desktops when opening the dialog or loading long trending article titles, redesigns the empty-tab Drag and Drop welcome card with a cleaner layout and individual file-type pill badges, and simplifies the close-window audio prompt into a friendlier two-step "Save Audio Before Closing?" flow.</p>
