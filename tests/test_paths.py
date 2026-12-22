@@ -60,5 +60,33 @@ class TestPaths(unittest.TestCase):
             sys.platform = orig_platform
             sys.executable = orig_executable
 
+    def test_linux_model_search_paths_include_both_casings(self):
+        """Ensure Linux checks both ~/.local/share/readaloud/models and ~/.local/share/ReadAloud/models."""
+        from unittest.mock import patch
+
+        orig_platform = sys.platform
+        try:
+            sys.platform = "linux"
+
+            # Case 1: GLib.get_user_data_dir() returns ~/.local/share
+            with patch("src.paths.get_user_data_dir", return_value=Path("/tmp/fake_home/.local/share")):
+                paths = [str(p) for p in get_model_search_paths()]
+                self.assertIn("/tmp/fake_home/.local/share/readaloud/models", paths)
+                self.assertIn("/tmp/fake_home/.local/share/ReadAloud/models", paths)
+
+            # Case 2: POSIX fallback returns ~/.local/share/ReadAloud
+            with patch("src.paths.get_user_data_dir", return_value=Path("/tmp/fake_home/.local/share/ReadAloud")):
+                paths = [str(p) for p in get_model_search_paths()]
+                self.assertIn("/tmp/fake_home/.local/share/readaloud/models", paths)
+                self.assertIn("/tmp/fake_home/.local/share/ReadAloud/models", paths)
+
+            # Case 3: lowercase ~/.local/share/readaloud returned directly
+            with patch("src.paths.get_user_data_dir", return_value=Path("/tmp/fake_home/.local/share/readaloud")):
+                paths = [str(p) for p in get_model_search_paths()]
+                self.assertIn("/tmp/fake_home/.local/share/readaloud/models", paths)
+                self.assertIn("/tmp/fake_home/.local/share/ReadAloud/models", paths)
+        finally:
+            sys.platform = orig_platform
+
 if __name__ == "__main__":
     unittest.main()

@@ -50,6 +50,30 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.5 - (22 December 2026)</em></p>
+<p>Version 1.9.5 fixes a case-sensitivity bug in Linux voice model discovery so manually installed Piper voice models placed inside ~/.local/share/readaloud/models/ are automatically detected by the AppImage and native builds alongside the legacy capitalized ~/.local/share/ReadAloud/models/ directory.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Capitalized-Only Linux Model Directory Assumption (src/paths.py):</em> Removed the single-case check in get_model_search_paths() that only appended ReadAloud/models when GLib.get_user_data_dir() returned ~/.local/share. <em>Reason:</em> On case-sensitive Linux filesystems, the AppImage runtime stores data in lowercase ~/.local/share/readaloud/, causing manually added voice models in ~/.local/share/readaloud/models/ to be ignored.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>Dual-Casing Linux Model Discovery &amp; Regression Test (src/paths.py &amp; tests/test_paths.py):</em> Added automatic lookup for both lowercase readaloud/models and capitalized ReadAloud/models regardless of whether get_user_data_dir() returns ~/.local/share, ~/.local/share/readaloud, or ~/.local/share/ReadAloud, along with test_linux_model_search_paths_include_both_casings. <em>Reason:</em> Ensures manually installed Piper voices work immediately in the AppImage while keeping backward compatibility for existing capitalized folders.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Documentation, Test Metrics &amp; Wikimedia User-Agent (README.md &amp; src/wikipedia_importer.py):</em> Added a human-friendly What's New in Version 1.9.5 section, updated release download links and test metadata to 432 passing tests across 35 modules, and updated the Wikimedia User-Agent header to ReadAloud/1.9.5. <em>Reason:</em> Keeps user documentation and API headers synchronized with Version 1.9.5.</li>
+  <li><em>Application Version Increment (1.9.5):</em> Incremented application version by 0.0.1 to 1.9.5 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the 22 December 2026 release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>None in this release.</em> No visual, layout, or theme changes were introduced.</li>
+</ul>
+
 <p><em>Version 1.9.4 - (20 December 2026)</em></p>
 <p>Version 1.9.4 adds a Donate button to the About page opening a native Support ReadAloud dialog with five cryptocurrency receive wallet addresses, one-click copy buttons with toast confirmation, and bundled full-color offline SVG currency icons.</p>
 
@@ -1949,7 +1973,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.4 - (20 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.5 - (22 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -2055,7 +2079,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.4 - (20 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.5 - (22 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2412,7 +2436,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.4"):
+    def __init__(self, version: str = "1.9.5"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2531,7 +2555,7 @@ class ReadAloudApplication(Adw.Application):
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.4"),
+            current_version=getattr(self, "app_version", "1.9.5"),
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2579,4 +2603,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.4")
+    main("1.9.5")

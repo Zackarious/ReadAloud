@@ -101,11 +101,16 @@ def get_model_search_paths() -> list[Path]:
     if is_frozen() and hasattr(sys, "_MEIPASS"):
         add_path(Path(sys._MEIPASS) / "models")
 
-    # 3. User data directory models (e.g. %LOCALAPPDATA%/models or %LOCALAPPDATA%/ReadAloud/models)
+    # 3. User data directory models (e.g. %LOCALAPPDATA%/models, ~/.local/share/readaloud/models,
+    #    or legacy capitalized ~/.local/share/ReadAloud/models on case-sensitive Linux filesystems)
     user_data = get_user_data_dir()
     add_path(user_data / "models")
-    if user_data.name != "ReadAloud":
+    if user_data.name.lower() != "readaloud":
+        add_path(user_data / "readaloud" / "models")
         add_path(user_data / "ReadAloud" / "models")
+    elif sys.platform != "win32":
+        alt_name = "ReadAloud" if user_data.name == "readaloud" else "readaloud"
+        add_path(user_data.parent / alt_name / "models")
 
     # 4. Source tree models (development mode)
     repo_root = Path(__file__).resolve().parent.parent
