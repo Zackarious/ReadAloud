@@ -39,10 +39,10 @@ def get_error_log_path() -> Path:
         else:
             candidates.append(Path(__file__).resolve().parent.parent / "error.log")
 
-    # 2. User AppData directory (e.g. %LOCALAPPDATA%/ReadAloud or ~/.local/share/ReadAloud)
+    # 2. User AppData directory (e.g. %LOCALAPPDATA%/ReadAloud or ~/.local/share/readaloud)
     try:
-        from .paths import get_user_data_dir
-        user_dir = get_user_data_dir()
+        from .paths import get_app_data_dir
+        user_dir = get_app_data_dir()
         candidates.append(user_dir / "error.log")
     except Exception:
         local_app = os.environ.get("LOCALAPPDATA")
@@ -76,8 +76,8 @@ def get_crash_marker_path() -> Path:
     if "pytest" in sys.modules or "unittest" in sys.modules or os.environ.get("READALOUD_TEST_MODE"):
         return Path(tempfile.gettempdir()) / "readaloud_test_session_marker.json"
     try:
-        from .paths import get_user_data_dir
-        user_dir = get_user_data_dir()
+        from .paths import get_app_data_dir
+        user_dir = get_app_data_dir()
         return user_dir / "session_marker.json"
     except Exception:
         return Path(tempfile.gettempdir()) / "ReadAloud" / "session_marker.json"
@@ -93,7 +93,7 @@ def start_session_tracking():
     marker_path = get_crash_marker_path()
     try:
         marker_path.parent.mkdir(parents=True, exist_ok=True)
-        version = "1.9.5"
+        version = "1.9.6"
         try:
             from . import __version__
             version = __version__
@@ -301,7 +301,7 @@ def log_error(
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     # App version
-    version = "1.9.5"
+    version = "1.9.6"
     try:
         from . import __version__
         version = __version__

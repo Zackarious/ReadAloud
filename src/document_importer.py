@@ -11,7 +11,29 @@ import io
 import re
 import html
 import zipfile
+import urllib.parse
 import xml.etree.ElementTree as ET
+
+
+def _build_zip_lookup(namelist) -> dict:
+    """Builds a normalized lowercase lookup map for ZIP entries (handles backslashes & casing)."""
+    lookup = {}
+    for raw_name in namelist:
+        norm = raw_name.replace('\\', '/').lstrip('./')
+        lookup.setdefault(norm.lower(), raw_name)
+    return lookup
+
+
+def _resolve_zip_entry(lookup: dict, candidate: str) -> str | None:
+    """Resolves a ZIP entry path case-insensitively with URL-unquote fallback."""
+    if not candidate:
+        return None
+    norm = candidate.replace('\\', '/').lstrip('./')
+    hit = lookup.get(norm.lower())
+    if hit is not None:
+        return hit
+    unquoted = urllib.parse.unquote(norm)
+    return lookup.get(unquoted.lower())
 from html.parser import HTMLParser
 
 try:
@@ -100,10 +122,11 @@ def extract_epub_chapters(source, filename=None):
     stream.seek(0)
     with zipfile.ZipFile(stream, 'r') as zf:
         namelist = zf.namelist()
+        zip_lookup = _build_zip_lookup(namelist)
 
         # 1. Locate rootfile from META-INF/container.xml
-        container_path = "META-INF/container.xml"
-        if container_path not in namelist:
+        container_path = _resolve_zip_entry(zip_lookup, "META-INF/container.xml")
+        if not container_path:
             raise ValueError("Invalid EPUB: Missing META-INF/container.xml")
 
         container_xml = zf.read(container_path)
@@ -115,16 +138,17 @@ def extract_epub_chapters(source, filename=None):
                 if opf_path:
                     break
 
-        if not opf_path or opf_path not in namelist:
+        opf_entry = _resolve_zip_entry(zip_lookup, opf_path) if opf_path else None
+        if not opf_entry:
             # Fallback: search for any .opf file
             opf_candidates = [n for n in namelist if n.lower().endswith('.opf')]
             if opf_candidates:
-                opf_path = opf_candidates[0]
+                opf_entry = opf_candidates[0]
             else:
                 raise ValueError("Invalid EPUB: Could not locate OPF package file.")
 
-        opf_dir = os.path.dirname(opf_path)
-        opf_xml = zf.read(opf_path)
+        opf_dir = os.path.dirname(opf_entry)
+        opf_xml = zf.read(opf_entry)
         opf_root = ET.fromstring(opf_xml)
 
         # 2. Extract book metadata title
@@ -167,9 +191,10 @@ def extract_epub_chapters(source, filename=None):
         # Try NCX first
         if ncx_href:
             full_ncx_path = os.path.normpath(os.path.join(opf_dir, ncx_href)).replace('\\', '/')
-            if full_ncx_path in namelist:
+            ncx_entry = _resolve_zip_entry(zip_lookup, full_ncx_path)
+            if ncx_entry:
                 try:
-                    ncx_xml = zf.read(full_ncx_path)
+                    ncx_xml = zf.read(ncx_entry)
                     ncx_root = ET.fromstring(ncx_xml)
                     for navpoint in ncx_root.iter():
                         if navpoint.tag.endswith('navPoint'):
@@ -195,9 +220,10 @@ def extract_epub_chapters(source, filename=None):
         # Try NAV if toc_map is empty
         if not toc_map and nav_href:
             full_nav_path = os.path.normpath(os.path.join(opf_dir, nav_href)).replace('\\', '/')
-            if full_nav_path in namelist:
+            nav_entry = _resolve_zip_entry(zip_lookup, full_nav_path)
+            if nav_entry:
                 try:
-                    nav_xml = zf.read(full_nav_path)
+                    nav_xml = zf.read(nav_entry)
                     nav_root = ET.fromstring(nav_xml)
                     for a_elem in nav_root.iter():
                         if a_elem.tag.endswith('a') and a_elem.attrib.get('href'):
@@ -222,11 +248,12 @@ def extract_epub_chapters(source, filename=None):
                 continue
 
             full_file_path = os.path.normpath(os.path.join(opf_dir, rel_href)).replace('\\', '/')
-            if full_file_path not in namelist:
+            zip_entry = _resolve_zip_entry(zip_lookup, full_file_path)
+            if not zip_entry:
                 continue
 
             try:
-                raw_bytes = zf.read(full_file_path)
+                raw_bytes = zf.read(zip_entry)
             except Exception:
                 continue
 
@@ -506,14 +533,16 @@ def _extract_docx_node_text(node) -> str:
     return "\n".join(ln for ln in lines if ln).strip()
 
 
-def _parse_docx_styles_heading_map(zf: zipfile.ZipFile) -> dict:
+def _parse_docx_styles_heading_map(zf: zipfile.ZipFile, zip_lookup: dict | None = None) -> dict:
     """Maps styleId -> heading level (1 or 2) from word/styles.xml if present."""
     heading_map = {}
-    if "word/styles.xml" not in zf.namelist():
+    lookup = zip_lookup if zip_lookup is not None else _build_zip_lookup(zf.namelist())
+    styles_entry = _resolve_zip_entry(lookup, "word/styles.xml")
+    if not styles_entry:
         return heading_map
 
     try:
-        styles_root = ET.fromstring(zf.read("word/styles.xml"))
+        styles_root = ET.fromstring(zf.read(styles_entry))
     except Exception:
         return heading_map
 
@@ -626,14 +655,17 @@ def extract_docx_chapters(source, filename=None):
     stream.seek(0)
     with zipfile.ZipFile(stream, "r") as zf:
         namelist = zf.namelist()
-        if "word/document.xml" not in namelist:
+        zip_lookup = _build_zip_lookup(namelist)
+        doc_entry = _resolve_zip_entry(zip_lookup, "word/document.xml")
+        if not doc_entry:
             raise ValueError("Invalid DOCX file: Missing word/document.xml.")
 
         # 1. Extract optional core metadata title
         doc_title = ""
-        if "docProps/core.xml" in namelist:
+        core_entry = _resolve_zip_entry(zip_lookup, "docProps/core.xml")
+        if core_entry:
             try:
-                core_root = ET.fromstring(zf.read("docProps/core.xml"))
+                core_root = ET.fromstring(zf.read(core_entry))
                 for elem in core_root.iter():
                     if _local_xml_name(elem.tag) == "title" and elem.text and elem.text.strip():
                         cand = elem.text.strip()
@@ -646,10 +678,10 @@ def extract_docx_chapters(source, filename=None):
             doc_title = base_doc_name or "Document"
 
         # 2. Build style heading map (Heading 1 / Heading 2)
-        heading_map = _parse_docx_styles_heading_map(zf)
+        heading_map = _parse_docx_styles_heading_map(zf, zip_lookup=zip_lookup)
 
         # 3. Parse word/document.xml body blocks in reading order
-        doc_root = ET.fromstring(zf.read("word/document.xml"))
+        doc_root = ET.fromstring(zf.read(doc_entry))
         body_el = None
         for child in doc_root:
             if _local_xml_name(child.tag) == "body":

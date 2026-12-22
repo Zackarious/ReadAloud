@@ -166,6 +166,32 @@ def clear_voice_session_cache() -> None:
     _VOICE_SESSION_CACHE.clear()
 
 
+def _find_voice_files_in_dir(base_path: Path, voice_id: str) -> tuple[Path, Path] | None:
+    """Locates `<voice_id>.onnx` and `<voice_id>.onnx.json` with case-insensitive fallback."""
+    try:
+        m_path = base_path / f"{voice_id}.onnx"
+        c_path = base_path / f"{voice_id}.onnx.json"
+        if m_path.is_file() and c_path.is_file():
+            return m_path, c_path
+        if not base_path.is_dir():
+            return None
+        target_m = f"{voice_id}.onnx".lower()
+        target_c = f"{voice_id}.onnx.json".lower()
+        found_m = None
+        found_c = None
+        for entry in base_path.iterdir():
+            low = entry.name.lower()
+            if low == target_m and entry.is_file():
+                found_m = entry
+            elif low == target_c and entry.is_file():
+                found_c = entry
+        if found_m is not None and found_c is not None:
+            return found_m, found_c
+    except OSError:
+        return None
+    return None
+
+
 def prewarm_voice_session_async(
     voice_id: str,
     accel_mode: str = ACCEL_AUTO,
@@ -181,9 +207,9 @@ def prewarm_voice_session_async(
             if not espeak_dir or not (Path(espeak_dir) / "phontab").is_file():
                 return
             for base_path in get_model_search_paths():
-                m_path = base_path / f"{voice_id}.onnx"
-                c_path = base_path / f"{voice_id}.onnx.json"
-                if m_path.is_file() and c_path.is_file():
+                pair = _find_voice_files_in_dir(base_path, voice_id)
+                if pair is not None:
+                    m_path, c_path = pair
                     _VOICE_SESSION_CACHE.get_or_create_voice(
                         str(m_path),
                         str(c_path),
@@ -533,10 +559,9 @@ class Reader():
         search_paths = get_model_search_paths()
 
         for base_path in search_paths:
-            model_path = base_path / f"{voice_id}.onnx"
-            config_path = base_path / f"{voice_id}.onnx.json"
-            if model_path.exists() and config_path.exists():
-                return str(model_path), str(config_path)
+            pair = _find_voice_files_in_dir(base_path, voice_id)
+            if pair is not None:
+                return str(pair[0]), str(pair[1])
 
         raise FileNotFoundError(f"Voice '{voice_id}' ({lang_code}) not found.")
 
@@ -988,6 +1013,11 @@ class Reader():
         )
 
         dest_path = file.get_path() if hasattr(file, 'get_path') else str(file)
+        if not dest_path:
+            raise ValueError(
+                "Cannot save directly to a virtual or remote location. "
+                "Please choose a local folder and try again."
+            )
         lower_dest = dest_path.lower()
 
         if lower_dest.endswith(".srt"):

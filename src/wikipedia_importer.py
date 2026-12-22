@@ -33,7 +33,7 @@ except ImportError:
     BeautifulSoup = None
 
 DEFAULT_USER_AGENT = (
-    "ReadAloud/1.9.5 (https://github.com/wbernard/parolu; contact@readaloud.app)"
+    "ReadAloud/1.9.6 (https://github.com/wbernard/parolu; contact@readaloud.app)"
 )
 
 STOP_SECTIONS = {

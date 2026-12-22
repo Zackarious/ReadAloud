@@ -66,15 +66,15 @@ class TestSoftwareUpdater(unittest.TestCase):
         Adw.init()
 
     def test_version_parsing_and_comparison(self):
-        self.assertEqual(parse_version_tuple("v1.9.5"), (1, 9, 5))
-        self.assertEqual(parse_version_tuple("Version 1.9.5 - (22 December 2026)"), (1, 9, 5))
-        self.assertEqual(clean_version_string("v1.9.5"), "1.9.5")
+        self.assertEqual(parse_version_tuple("v1.9.6"), (1, 9, 6))
+        self.assertEqual(parse_version_tuple("Version 1.9.6 - (22 December 2026)"), (1, 9, 6))
+        self.assertEqual(clean_version_string("v1.9.6"), "1.9.6")
 
-        self.assertTrue(is_newer_version("1.9.5", "1.9.4"))
         self.assertTrue(is_newer_version("1.9.6", "1.9.5"))
-        self.assertTrue(is_newer_version("v2.0.0", "1.9.5"))
-        self.assertFalse(is_newer_version("1.9.5", "1.9.5"))
-        self.assertFalse(is_newer_version("1.9.4", "1.9.5"))
+        self.assertTrue(is_newer_version("1.9.7", "1.9.6"))
+        self.assertTrue(is_newer_version("v2.0.0", "1.9.6"))
+        self.assertFalse(is_newer_version("1.9.6", "1.9.6"))
+        self.assertFalse(is_newer_version("1.9.5", "1.9.6"))
 
     def test_format_byte_size(self):
         self.assertEqual(format_byte_size(0), "")
@@ -208,7 +208,7 @@ class TestSoftwareUpdater(unittest.TestCase):
             ],
         }
         rel = fetch_latest_github_release(
-            current_version="1.9.5",
+            current_version="1.9.6",
             opener=lambda _req, timeout=10.0: _FakeHttpResponse(json.dumps(payload).encode("utf-8")),
         )
         self.assertEqual(rel.version, "1.8.22")
@@ -228,7 +228,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.2",
             )
 
-        rel_fb = fetch_latest_github_release(current_version="1.9.5", opener=rate_limited_opener)
+        rel_fb = fetch_latest_github_release(current_version="1.9.6", opener=rate_limited_opener)
         self.assertEqual(rel_fb.version, "1.9.2")
         self.assertEqual(rel_fb.tag_name, "v1.9.2")
 
@@ -266,14 +266,14 @@ class TestSoftwareUpdater(unittest.TestCase):
         self.assertIn("app.check-updates", actions)
 
         # Verify dialog renders both up-to-date and update-available states cleanly
-        dlg = SoftwareUpdateDialog(current_version="1.9.5")
+        dlg = SoftwareUpdateDialog(current_version="1.9.6")
         try:
             rel_same = ReleaseInfo(
-                version="1.9.5",
-                tag_name="v1.9.5",
-                title="ReadAloud v1.9.5",
+                version="1.9.6",
+                tag_name="v1.9.6",
+                title="ReadAloud v1.9.6",
                 published_at="2026-12-22",
-                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.5",
+                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.6",
                 body="Current release notes",
                 assets=[],
             )

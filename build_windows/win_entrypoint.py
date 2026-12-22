@@ -35,11 +35,11 @@ if sys.platform == "win32":
     if getattr(sys, "frozen", False):
         try:
             exe_dir = Path(sys.executable).resolve().parent
-            candidates = [
-                exe_dir / "error.log",
-                Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "ReadAloud" / "error.log",
-                Path(os.environ.get("LOCALAPPDATA", "")) / "ReadAloud" / "error.log",
-            ]
+            candidates = [exe_dir / "error.log"]
+            local_app = os.environ.get("LOCALAPPDATA")
+            if local_app:
+                candidates.append(Path(local_app) / "Programs" / "ReadAloud" / "error.log")
+                candidates.append(Path(local_app) / "ReadAloud" / "error.log")
             for cand in candidates:
                 try:
                     cand.parent.mkdir(parents=True, exist_ok=True)
@@ -236,7 +236,7 @@ def main():
 
     # Launch application
     from src.main import main as app_main
-    sys.exit(app_main("1.9.5"))
+    sys.exit(app_main("1.9.6"))
 
 if __name__ == "__main__":
     main()

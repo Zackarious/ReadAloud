@@ -25,7 +25,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from .paths import get_user_data_dir
+from .paths import get_user_data_file_path
 
 _WORD_RE = re.compile(r"\b[\w']+\b|\S+", re.UNICODE)
 _ALNUM_RE = re.compile(r"\w", re.UNICODE)
@@ -205,9 +205,9 @@ def find_word_timing_at_char_offset(
     return candidate
 
 
-def get_default_session_path() -> Path:
+def get_default_session_path(for_write: bool = False) -> Path:
     """Returns the default user workspace session file path (session.json)."""
-    return get_user_data_dir() / "session.json"
+    return get_user_data_file_path("session.json", for_write=for_write)
 
 
 def save_workspace_session(
@@ -216,7 +216,7 @@ def save_workspace_session(
     session_path: Path | str | None = None,
 ) -> bool:
     """Atomically persists open tabs and each tab's reading bookmark offset to session.json."""
-    dest = Path(session_path) if session_path is not None else get_default_session_path()
+    dest = Path(session_path) if session_path is not None else get_default_session_path(for_write=True)
     normalized_tabs = []
     for item in tabs_data or []:
         if not isinstance(item, dict):
@@ -275,7 +275,7 @@ def save_workspace_session(
 
 def load_workspace_session(session_path: Path | str | None = None) -> dict | None:
     """Loads and validates a previously saved workspace session from session.json."""
-    src = Path(session_path) if session_path is not None else get_default_session_path()
+    src = Path(session_path) if session_path is not None else get_default_session_path(for_write=False)
     if not src.is_file():
         return None
     try:

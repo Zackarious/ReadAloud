@@ -79,7 +79,7 @@ class TestAboutWindow(unittest.TestCase):
         self.assertEqual(about.props.website, 'https://github.com/Zackarious/ReadAloud')
         self.assertEqual(about.props.issue_url, 'https://github.com/Zackarious/ReadAloud/issues')
         self.assertEqual(about.props.comments, APP_DESCRIPTION)
-        self.assertEqual(about.props.version, 'Version 1.9.5 - (22 December 2026)')
+        self.assertEqual(about.props.version, 'Version 1.9.6 - (22 December 2026)')
         self.assertEqual(about.props.default_width, 600)
         self.assertEqual(about.props.default_height, 680)
 
@@ -169,6 +169,7 @@ class TestAboutWindow(unittest.TestCase):
                 child = child.get_next_sibling()
         collect_labels(about.changelogs_page)
         joined = "\n".join(labels)
+        self.assertIn("Version 1.9.6 - (22 December 2026)", joined)
         self.assertIn("Version 1.9.5 - (22 December 2026)", joined)
         self.assertIn("Version 1.9.4 - (20 December 2026)", joined)
         self.assertIn("Version 1.9.3 - (20 December 2026)", joined)
@@ -215,7 +216,7 @@ class TestAboutWindow(unittest.TestCase):
         from src.main import CrashReportDialog
         sample_crash = {
             "pid": 123456,
-            "version": "1.9.5",
+            "version": "1.9.6",
             "start_time": "2026-12-22T10:00:00Z",
             "state": "synthesizing",
             "activity": {

@@ -50,6 +50,40 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.6 - (22 December 2026)</em></p>
+<p>Version 1.9.6 hardens cross-platform file, path, archive, and encoding compatibility across Linux (AppImage, Flatpak, native), Windows, and macOS—eliminating wildcard glob bugs, loose ~/.local/share file placement, case-sensitivity mismatches in voice loading and EPUB/DOCX archives, relative XDG_DATA_HOME issues, Windows reserved/trailing-dot export filenames, virtual-location save crashes, and non-UTF-8 text file errors.</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>glob.glob() Pattern Matching in Model Scanner (src/window.py):</em> Removed glob.glob(f"{search_dir}/*.onnx") in _scan_models(). <em>Reason:</em> Folder paths containing brackets or wildcards ([ ], *, ?) caused Python's glob module to silently return zero voice models; replaced with Path.iterdir().</li>
+  <li><em>Case-Sensitive Duplicate &amp; Exact-Lowercase Voice Lookups (src/window.py, src/pipervoice.py, src/reader.py):</em> Removed strict exact-case .onnx/.onnx.json matching, case-sensitive lang_code prefix checks, .replace(".onnx", "") stripping, and case-sensitive duplicate ID checks. <em>Reason:</em> Uppercase .ONNX files copied from Windows/exFAT drives were skipped or failed on Play, and dual-cased model folders could produce duplicate dropdown entries.</li>
+  <li><em>Loose Shared ~/.local/share/ File Placement &amp; Direct GLib User-Dir Bypasses (src/paths.py, src/window.py, src/navigation_session.py, src/error_logger.py):</em> Removed unconditional writes of settings.json, session.json, session_marker.json, and error.log directly into shared ~/.local/share/ outside Flatpak and removed direct GLib.get_user_data_dir() model path creation in _scan_models(). <em>Reason:</em> Keeps ReadAloud's files neatly isolated inside its own folder while avoiding path drift from src/paths.py.</li>
+  <li><em>Unsafe Empty LOCALAPPDATA &amp; Relative XDG_DATA_HOME Fallbacks (build_windows/win_entrypoint.py, src/paths.py, build_linux/appimage_launcher.py):</em> Removed Path(os.environ.get("LOCALAPPDATA", "")) fallback and unchecked relative XDG_DATA_HOME acceptance. <em>Reason:</em> Empty or relative environment variables could write error logs or app data into the user's current working directory.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>App-Scoped Data Directory &amp; Legacy Fallback Helpers (src/paths.py):</em> Added get_app_data_dir() and get_user_data_file_path() scoping new native Linux/AppImage writes to ~/.local/share/readaloud/ while transparently reading legacy ~/.local/share/ and alternate-cased ReadAloud/ files. <em>Reason:</em> Prevents polluting the shared XDG data root without losing any existing user settings or reading bookmarks.</li>
+  <li><em>Case-Insensitive Voice File Resolver &amp; Virtual-Location Save Guard (src/reader.py):</em> Added _find_voice_files_in_dir() with OSError guards for both prewarm_voice_session_async() and get_voice_path(), and raised a friendly ValueError in save_audio_file() when Gio.File.get_path() returns None (e.g., GVFS, SMB, SFTP, Google Drive, or MTP). <em>Reason:</em> Ensures discovered voices always load reliably and prevents AttributeError crashes when saving to virtual or remote locations.</li>
+  <li><em>Normalized ZIP Entry Lookup for EPUB &amp; DOCX (src/document_importer.py):</em> Added _build_zip_lookup() and _resolve_zip_entry() normalizing backslashes, casing (Word/Document.xml, OEBPS/Content.opf), and URL-encoded chapter names (%20). <em>Reason:</em> Allows third-party EPUB and Word documents with non-standard archive paths to import cleanly on case-sensitive Linux filesystems.</li>
+  <li><em>Windows-Safe Export Filename Sanitizer (src/window.py):</em> Added _sanitize_export_filename() stripping forbidden characters, trimming trailing spaces/dots, and prefixing DOS reserved device names (CON, PRN, AUX, NUL, COM1–COM9, LPT1–LPT9). <em>Reason:</em> Prevents NTFS and Win32 save failures across Windows text and audio exports.</li>
+  <li><em>Extended Cross-Platform Regression Tests (tests/test_paths.py):</em> Added 11 new tests covering dual-cased home/macOS/Flatpak paths, app-scoped fallback reads, PermissionError guards, case-insensitive voice discovery and deduplication, ZIP normalization, XDG_DATA_HOME spec compliance, Windows filename sanitization, and virtual-location save errors (443 total tests across 35 modules). <em>Reason:</em> Protects every compatibility fix against future regressions.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>Expanded Model Search Paths &amp; PermissionError Guards (src/paths.py):</em> Added ~/ReadAloud/models alongside ~/readaloud/models, macOS ~/Library/Application Support/{ReadAloud,readaloud}/models, and Flatpak data/{readaloud,ReadAloud}/models, and wrapped exists()/is_file()/is_dir()/resolve() probes across get_model_search_paths(), get_resource_bundle_path(), and get_espeak_data_dir() in try/except OSError. <em>Reason:</em> Maximizes voice discovery across operating systems and prevents crashes on locked-down directories.</li>
+  <li><em>Explicit UTF-8 Encoding on Text File I/O (src/window.py &amp; src/bubble.py):</em> Added encoding="utf-8" when reading/writing settings.json and writing the floating bubble script. <em>Reason:</em> Prevents UnicodeEncodeError/UnicodeDecodeError crashes on Windows cp1252 or non-UTF-8 locales with accented language/voice names.</li>
+  <li><em>Case-Insensitive .txt Suffix Handling &amp; AppImage XDG_DATA_HOME (src/window.py &amp; build_linux/appimage_launcher.py):</em> Checked .lower().endswith(".txt") when saving text files and honored absolute $XDG_DATA_HOME in appimage_launcher.get_data_dir(). <em>Reason:</em> Prevents double extensions like NOTES.TXT.txt and keeps the AppImage launcher aligned with XDG standards.</li>
+  <li><em>Documentation &amp; Wikimedia User-Agent Updates (README.md &amp; src/wikipedia_importer.py):</em> Added a human-friendly What's New in Version 1.9.6 section, updated release download links and test metrics to 443 passing tests across 35 modules, and updated the Wikimedia User-Agent header to ReadAloud/1.9.6. <em>Reason:</em> Keeps user documentation and API headers synchronized with Version 1.9.6.</li>
+  <li><em>Application Version Increment (1.9.6):</em> Incremented application version by 0.0.1 to 1.9.6 across meson.build, src/main.py, src/error_logger.py, src/software_updater.py, src/wikipedia_importer.py, data/im.zackarious.ReadAloud.metainfo.xml.in, README.md, build_windows/installer.iss, build_windows/win_entrypoint.py, build_windows/build_arm64_portable.py, build_linux/build_deb.sh, build_linux/build_appimage.sh, build_linux/build_appimage_launcher.sh, build_linux/appimage_launcher.py, build_linux/debian/control, build_macos/build_macos.sh, Flatpak manifests, unit tests, and CI workflows. <em>Reason:</em> Adheres to semantic versioning standards for the second 22 December 2026 release.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Duplicate-Free Voice Dropdowns:</em> Case-insensitive deduplication ensures voices copied to both lowercase and capitalized model directories appear only once in the voice selector. <em>Reason:</em> Keeps the voice picker clean and avoids confusing duplicate entries.</li>
+</ul>
+
 <p><em>Version 1.9.5 - (22 December 2026)</em></p>
 <p>Version 1.9.5 fixes a case-sensitivity bug in Linux voice model discovery so manually installed Piper voice models placed inside ~/.local/share/readaloud/models/ are automatically detected by the AppImage and native builds alongside the legacy capitalized ~/.local/share/ReadAloud/models/ directory.</p>
 
@@ -1973,7 +2007,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.5 - (22 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.6 - (22 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -2079,7 +2113,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.5 - (22 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.6 - (22 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2436,7 +2470,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.5"):
+    def __init__(self, version: str = "1.9.6"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2555,7 +2589,7 @@ class ReadAloudApplication(Adw.Application):
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.5"),
+            current_version=getattr(self, "app_version", "1.9.6"),
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2603,4 +2637,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.5")
+    main("1.9.6")

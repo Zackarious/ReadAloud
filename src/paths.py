@@ -69,18 +69,72 @@ def get_user_data_dir() -> Path:
             return Path(local_app_data) / "ReadAloud"
         return Path.home() / "AppData" / "Local" / "ReadAloud"
 
-    # Default POSIX fallback
+    # Default POSIX fallback (XDG spec requires ignoring relative XDG_DATA_HOME values)
     xdg_data = os.environ.get("XDG_DATA_HOME")
-    if xdg_data:
+    if xdg_data and Path(xdg_data).is_absolute():
         return Path(xdg_data) / "ReadAloud"
     return Path.home() / ".local" / "share" / "ReadAloud"
+
+
+def get_app_data_dir() -> Path:
+    """
+    Returns an app-scoped writable data directory for ReadAloud files
+    (settings.json, session.json, session_marker.json, error.log, custom models).
+
+    - On Windows: %LOCALAPPDATA%/ReadAloud
+    - Inside Flatpak: ~/.var/app/im.zackarious.ReadAloud/data (already app-scoped)
+    - On native Linux / AppImage: ~/.local/share/readaloud (matches AppImage launcher)
+    - On macOS: ~/Library/Application Support/ReadAloud
+    """
+    user_data = get_user_data_dir()
+    name_low = user_data.name.lower()
+    if name_low == "readaloud":
+        return user_data
+    # Flatpak XDG_DATA_HOME (~/.var/app/<app-id>/data) is already sandboxed per-app
+    if sys.platform != "win32" and name_low == "data" and "im.zackarious.ReadAloud" in str(user_data):
+        return user_data
+    if sys.platform == "darwin":
+        return user_data / "ReadAloud"
+    return user_data / "readaloud"
+
+
+def get_user_data_file_path(filename: str, for_write: bool = False) -> Path:
+    """
+    Resolves a per-user data file (e.g. settings.json, session.json) inside the
+    app-scoped directory while falling back to alternate-cased or legacy root
+    ~/.local/share/<filename> paths when reading.
+    """
+    app_dir = get_app_data_dir()
+    primary = app_dir / filename
+    if for_write:
+        return primary
+
+    candidates = [primary]
+    if sys.platform != "win32":
+        if app_dir.name == "readaloud":
+            candidates.append(app_dir.parent / "ReadAloud" / filename)
+        elif app_dir.name == "ReadAloud":
+            candidates.append(app_dir.parent / "readaloud" / filename)
+
+    legacy_root = get_user_data_dir() / filename
+    if legacy_root != primary:
+        candidates.append(legacy_root)
+
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return cand
+        except OSError:
+            continue
+    return primary
 
 
 def get_model_search_paths() -> list[Path]:
     """
     Returns ordered list of candidate search directories for Piper ONNX voice models.
     Supports Windows portable layout (models/ next to .exe), Windows user data,
-    PyInstaller bundled models, Linux Flatpak paths, and user home directories.
+    PyInstaller bundled models, Linux AppImage/Flatpak paths (both casings),
+    macOS Application Support, and user home directories.
     """
     paths = []
     seen = set()
@@ -88,7 +142,10 @@ def get_model_search_paths() -> list[Path]:
     def add_path(p: Path | None):
         if p is None:
             return
-        p_resolved = p.resolve() if p.exists() else p
+        try:
+            p_resolved = p.resolve() if p.exists() else p
+        except OSError:
+            p_resolved = p
         p_str = str(p_resolved)
         if p_str not in seen:
             seen.add(p_str)
@@ -116,10 +173,17 @@ def get_model_search_paths() -> list[Path]:
     repo_root = Path(__file__).resolve().parent.parent
     add_path(repo_root / "models")
 
-    # 5. User home directory models (~/readaloud/models)
+    # 5. User home directory models (both lowercase and capitalized casings)
     add_path(Path.home() / "readaloud" / "models")
+    add_path(Path.home() / "ReadAloud" / "models")
 
-    # 6. Linux / Debian / Flatpak system directories (safe no-op on Windows)
+    # 6. macOS Application Support directories
+    if sys.platform == "darwin":
+        mac_support = Path.home() / "Library" / "Application Support"
+        add_path(mac_support / "ReadAloud" / "models")
+        add_path(mac_support / "readaloud" / "models")
+
+    # 7. Linux / Debian / Flatpak system directories (safe no-op on Windows)
     if sys.platform != "win32":
         appdir = os.environ.get("APPDIR")
         if appdir:
@@ -127,7 +191,10 @@ def get_model_search_paths() -> list[Path]:
         add_path(Path("/usr/share/readaloud/models"))
         add_path(Path("/usr/local/share/readaloud/models"))
         add_path(Path("/app/share/readaloud/models"))
-        add_path(Path.home() / ".var" / "app" / "im.zackarious.ReadAloud" / "data" / "models")
+        flatpak_data = Path.home() / ".var" / "app" / "im.zackarious.ReadAloud" / "data"
+        add_path(flatpak_data / "models")
+        add_path(flatpak_data / "readaloud" / "models")
+        add_path(flatpak_data / "ReadAloud" / "models")
 
     return paths
 
@@ -160,8 +227,11 @@ def get_resource_bundle_path() -> Path | None:
     ])
 
     for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
     return None
 
 
@@ -175,11 +245,14 @@ def get_espeak_data_dir() -> Path | None:
         env_val = os.environ.get(env_var)
         if env_val:
             p = Path(env_val)
-            if p.is_dir() and (p / "phontab").is_file():
-                return p
-            # In case env_val points to parent directory containing espeak-ng-data
-            if (p / "espeak-ng-data" / "phontab").is_file():
-                return p / "espeak-ng-data"
+            try:
+                if p.is_dir() and (p / "phontab").is_file():
+                    return p
+                # In case env_val points to parent directory containing espeak-ng-data
+                if (p / "espeak-ng-data" / "phontab").is_file():
+                    return p / "espeak-ng-data"
+            except OSError:
+                continue
 
     candidates = []
 
@@ -222,8 +295,11 @@ def get_espeak_data_dir() -> Path | None:
         if c_str in seen:
             continue
         seen.add(c_str)
-        if c.is_dir() and (c / "phontab").is_file():
-            return c
+        try:
+            if c.is_dir() and (c / "phontab").is_file():
+                return c
+        except OSError:
+            continue
 
     return None
 

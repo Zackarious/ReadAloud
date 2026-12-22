@@ -18,7 +18,7 @@ import urllib.error
 import subprocess
 from pathlib import Path
 
-VERSION = "1.9.5"
+VERSION = "1.9.6"
 REPO_URL = "https://github.com/Zackarious/ReadAloud"
 RELEASE_TAG = f"v{VERSION}"
 DOWNLOAD_BASE_URL = f"{REPO_URL}/releases/download/{RELEASE_TAG}"
@@ -46,8 +46,10 @@ def get_appimage_dir() -> Path:
 
 
 def get_data_dir() -> Path:
-    """Return ~/.local/share/readaloud, creating it if necessary."""
-    data_dir = Path.home() / ".local" / "share" / "readaloud"
+    """Return $XDG_DATA_HOME/readaloud (or ~/.local/share/readaloud), creating it if necessary."""
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    base_dir = Path(xdg_data) if (xdg_data and Path(xdg_data).is_absolute()) else (Path.home() / ".local" / "share")
+    data_dir = base_dir / "readaloud"
     data_dir.mkdir(parents=True, exist_ok=True)
     return data_dir
 

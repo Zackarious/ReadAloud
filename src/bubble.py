@@ -454,7 +454,7 @@ workspace.windowActivated.connect(function(w) {
 """
         import os
         script_path = '/tmp/kwin_readaloud_keepabove.js'
-        with open(script_path, 'w') as f:
+        with open(script_path, 'w', encoding='utf-8') as f:
             f.write(script_code)
 
         # Unload any stale instance if present

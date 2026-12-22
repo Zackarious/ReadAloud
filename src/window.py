@@ -34,7 +34,12 @@ import threading
 from .reader import Reader
 from .pipervoice import VoiceManager
 from .demos import DEMOS
-from .paths import get_model_search_paths, get_resource_bundle_path
+from .paths import (
+    get_app_data_dir,
+    get_model_search_paths,
+    get_resource_bundle_path,
+    get_user_data_file_path,
+)
 from .reading_comfort import (
     DYSLEXIA_FONT_FAMILY,
     PAPER_TINTS,
@@ -1360,12 +1365,12 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         self.bubble = None
         self.wait_dialog = None
 
-        # Load user preferences
+        # Load user preferences (app-scoped directory with legacy fallback)
         self.default_settings = {}
-        config_path = os.path.join(GLib.get_user_data_dir(), "settings.json")
+        config_path = str(get_user_data_file_path("settings.json", for_write=False))
         if os.path.exists(config_path):
             try:
-                with open(config_path, "r") as f:
+                with open(config_path, "r", encoding="utf-8") as f:
                     self.default_settings = json.load(f)
             except Exception as e:
                 print(f"Error loading defaults: {e}")
@@ -1908,10 +1913,10 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             "export_srt_subtitles": bool(getattr(self, "_export_srt_subtitles", False)),
         }
 
-        config_path = os.path.join(GLib.get_user_data_dir(), "settings.json")
+        config_path = str(get_user_data_file_path("settings.json", for_write=True))
         try:
             os.makedirs(os.path.dirname(config_path), exist_ok=True)
-            with open(config_path, "w") as f:
+            with open(config_path, "w", encoding="utf-8") as f:
                 json.dump(settings, f)
         except Exception as e:
             print(f"Could not save defaults: {e}")
@@ -2201,23 +2206,32 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
     def _scan_models(self):
         """Scans both system and user directories for .onnx models and parses their names."""
-        user_dir = os.path.join(GLib.get_user_data_dir(), "models")
+        from pathlib import Path
+        user_dir = get_app_data_dir() / "models"
         try:
-            os.makedirs(user_dir, exist_ok=True) # Creates the drag-and-drop folder if it doesn't exist
+            user_dir.mkdir(parents=True, exist_ok=True)  # Creates the drag-and-drop folder if it doesn't exist
         except OSError:
             pass
 
         available_models = {}
 
-        # Scan directories
-        search_dirs = [str(p) for p in get_model_search_paths() if p.is_dir()]
+        for search_path in get_model_search_paths():
+            try:
+                if not search_path.is_dir():
+                    continue
+                entries = list(search_path.iterdir())
+            except OSError:
+                continue
 
-        for search_dir in search_dirs:
-            for filepath in glob.glob(f"{search_dir}/*.onnx"):
-                filename = os.path.basename(filepath)
+            for entry in entries:
+                filename = entry.name
+                # Case-insensitive .onnx check avoids glob metacharacter bugs on paths containing [ ] * ?
+                if not filename.lower().endswith(".onnx"):
+                    continue
+                filepath = str(entry)
 
                 # e.g., "en_GB-cori-high.onnx" -> ["en_GB", "cori", "high"]
-                base_name = filename.replace(".onnx", "")
+                base_name = entry.stem
                 parts = base_name.split("-")
 
                 if len(parts) >= 3:
@@ -2249,8 +2263,8 @@ class ReadAloudWindow(Adw.ApplicationWindow):
                     # Format: "Cori Voice - High quality - (Slow to generate)"
                     display_voice = f"{voice_name} Voice - {quality_text}"
 
-                    # Prevent duplicates
-                    if not any(v['id'] == base_name for v in available_models[display_lang]):
+                    # Prevent duplicates (case-insensitive across dual-cased model folders)
+                    if not any(v['id'].lower() == base_name.lower() for v in available_models[display_lang]):
                         available_models[display_lang].append({
                             "id": base_name,
                             "display_name": display_voice,
@@ -2533,14 +2547,30 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         native.open(self, None, self.on_open_response)
 
+    @staticmethod
+    def _sanitize_export_filename(stem: str, extension: str, fallback: str = "Document") -> str:
+        """Sanitizes a filename stem across Windows/Linux/macOS (forbidden chars, trailing dots/spaces, DOS reserved names)."""
+        ext = extension if extension.startswith(".") else f".{extension}"
+        raw = (stem or "").strip()
+        if raw.lower().endswith(ext.lower()):
+            raw = raw[: -len(ext)]
+        clean = re.sub(r'[\\/*?:"<>|\x00-\x1f]', '', raw).rstrip(" .")
+        if not clean:
+            clean = fallback
+        reserved = {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{i}" for i in range(1, 10)),
+            *(f"LPT{i}" for i in range(1, 10)),
+        }
+        if clean.upper().split(".", 1)[0] in reserved:
+            clean = f"_{clean}"
+        return f"{clean}{ext}"
+
     # Dialog for saving a text file is defined
     def save_text_dialog(self, action=None, param=None):
         page = self.tab_view.get_selected_page() if (hasattr(self, 'tab_view') and hasattr(self.tab_view, 'get_selected_page')) else None
         title = page.get_title() if page else "text"
-        default_name = f"{title}.txt" if title and not title.endswith(".txt") else "text.txt"
-        default_name = re.sub(r'[\\/*?:"<>|\x00-\x1f]', '', default_name)
-        if not default_name.endswith(".txt"):
-            default_name += ".txt"
+        default_name = self._sanitize_export_filename(title, ".txt", fallback="text")
         native = Gtk.FileDialog()
         native.set_initial_name(default_name)
         native.save(self, None, self.on_save_text_response)
@@ -2574,7 +2604,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         words_part = " ".join(clean_words) if clean_words else "Audio"
         if len(words_part) > 80:
             words_part = words_part[:80].rstrip()
-        return f"{date_str} - {words_part}.mp3"
+        return self._sanitize_export_filename(f"{date_str} - {words_part}", ".mp3", fallback=f"{date_str} - Audio")
 
     ## ================================================================##
     # Tab Management
@@ -3431,10 +3461,7 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             return
 
         native = Gtk.FileDialog()
-        initial_name = f"{page.get_title()}.txt" if page.get_title() and not page.get_title().endswith(".txt") else "text.txt"
-        initial_name = re.sub(r'[\\/*?:"<>|\x00-\x1f]', '', initial_name)
-        if not initial_name.endswith(".txt"):
-            initial_name += ".txt"
+        initial_name = self._sanitize_export_filename(page.get_title(), ".txt", fallback="text")
         native.set_initial_name(initial_name)
 
         def on_save_response(dialog, result):
