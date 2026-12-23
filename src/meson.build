@@ -46,6 +46,7 @@ readaloud_sources = [
   'navigation_session.py',
   'subtitle_exporter.py',
   'web_article_importer.py',
+  'voice_downloader.py',
 ]
 
 install_data(readaloud_sources, install_dir: moduledir)

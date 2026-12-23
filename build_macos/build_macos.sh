@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.9.6"
+VERSION="1.9.7"
 APP_NAME="ReadAloud"
 BUILD_DIR="${REPO_ROOT}/build-macos"
 APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
@@ -107,16 +107,47 @@ else
     PY_BIN="python3"
 fi
 
-exec "${PY_BIN}" -m src.main 1.9.6 "$@"
+exec "${PY_BIN}" -m src.main __READALOUD_VERSION__ "$@"
 EOF
+sed -i.bak "s/__READALOUD_VERSION__/${VERSION}/g" "${APP_BUNDLE}/Contents/MacOS/ReadAloud"
+rm -f "${APP_BUNDLE}/Contents/MacOS/ReadAloud.bak"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/ReadAloud"
 
-# 6. Create multi-volume split zip using 7z (1800 MB slices)
-echo "[6/6] Creating macOS Universal multi-volume split zip (${ZIP_PREFIX}.001, .002)..."
+# 6. Create balanced multi-volume split zip (50/50 halves, capped under GitHub's 2 GiB limit)
+echo "[6/6] Creating balanced macOS Universal multi-volume split zip (${ZIP_PREFIX}.001, .002)..."
 (
     cd "${BUILD_DIR}"
     rm -f "${DIST_DIR}/${ZIP_PREFIX}"*
-    7z a -tzip -v1800m "${DIST_DIR}/${ZIP_PREFIX}" "${APP_NAME}.app"
+    ARCHIVE_PATH="${DIST_DIR}/${ZIP_PREFIX}"
+    7z a -tzip "${ARCHIVE_PATH}" "${APP_NAME}.app"
+    python3 - "${ARCHIVE_PATH}" <<'PYEOF'
+import math, os, pathlib, sys
+src = pathlib.Path(sys.argv[1])
+size = src.stat().st_size
+if size >= 2_000_000_000:
+    chunk = math.ceil(size / 2) if size <= 3_800_000_000 else 1_800_000_000
+    buf_size = 16 * 1024 * 1024
+    with src.open("rb") as f:
+        idx = 1
+        while True:
+            remaining = chunk
+            part_path = src.parent / f"{src.name}.{idx:03d}"
+            wrote = False
+            with part_path.open("wb") as out:
+                while remaining > 0:
+                    data = f.read(min(buf_size, remaining))
+                    if not data:
+                        break
+                    out.write(data)
+                    remaining -= len(data)
+                    wrote = True
+            if not wrote:
+                part_path.unlink(missing_ok=True)
+                break
+            idx += 1
+    src.unlink()
+    print(f"Split {src.name} ({size} bytes) into {idx - 1} balanced part(s) (~{chunk / (1024*1024):.1f} MiB max each).")
+PYEOF
 )
 
 ls -lh "${DIST_DIR}/${ZIP_PREFIX}"* || true

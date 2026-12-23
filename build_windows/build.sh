@@ -28,8 +28,8 @@ echo "-> Enforcing runtime dependencies..."
 INTERNAL_DIR="dist/ReadAloud/_internal"
 if [ -d "$INTERNAL_DIR" ]; then
     mkdir -p "$INTERNAL_DIR/piper"
-    python3 -c "import piper, pathlib, shutil; src = pathlib.Path(piper.__file__).parent / 'espeak-ng-data'; dst = pathlib.Path('$INTERNAL_DIR/piper/espeak-ng-data'); shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else None" 2>/dev/null || true
-    python3 -c "import piper, pathlib, shutil; src = pathlib.Path(piper.__file__).parent / 'tashkeel'; dst = pathlib.Path('$INTERNAL_DIR/piper/tashkeel'); shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else None" 2>/dev/null || true
+    python3 -c "import piper, pathlib, shutil; src = pathlib.Path(piper.__file__).parent / 'espeak-ng-data'; dst = pathlib.Path('$INTERNAL_DIR/piper/espeak-ng-data'); shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else None"
+    python3 -c "import piper, pathlib, shutil; src = pathlib.Path(piper.__file__).parent / 'tashkeel'; dst = pathlib.Path('$INTERNAL_DIR/piper/tashkeel'); shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else None"
 fi
 
 # 5. Copy models into dist folder

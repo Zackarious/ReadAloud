@@ -1,5 +1,5 @@
 Package: readaloud
-Version: 1.9.6
+Version: 1.9.7
 Section: sound
 Priority: optional
 Architecture: amd64
@@ -12,7 +12,7 @@ Description: Elegant, private, offline Text-to-Speech reader
  .
  Features:
   - 100% offline neural voice synthesis with Piper TTS.
-  - Pre-bundled natural sounding voice models.
+  - Lightweight installer with on-demand downloadable voice packs (UK & US).
   - Intelligent sentence segmentation and PDF line-break smoothing.
   - Real-time synchronized word highlighting.
   - Wikipedia article importer with live autocomplete.

@@ -125,6 +125,7 @@ FIXED_VOICE_PITCHES = {
     "en_GB-northern_english_male-medium": 1.2,
     "en_GB-semaine-medium": 1.0,
     "en_GB-southern_english_female-low": 0.8,
+    "en_GB-southern_english_female-medium": 1.2,
     "en_GB-vctk-medium": 1.2,
     "en_US-amy-low": 0.9,
     "en_US-amy-medium": 1.2,
@@ -133,9 +134,11 @@ FIXED_VOICE_PITCHES = {
     "en_US-danny-low": 1.0,
     "en_US-hfc_female-medium": 1.1,
     "en_US-hfc_male-medium": 1.1,
+    "en_US-hifi_tts_92-medium": 1.1,
     "en_US-joe-medium": 1.2,
     "en_US-john-medium": 1.1,
     "en_US-kathleen-low": 0.9,
+    "en_US-kathleen-medium": 1.1,
     "en_US-kristin-medium": 1.0,
     "en_US-kusal-medium": 1.3,
     "en_US-l2arctic-medium": 1.3,
@@ -146,23 +149,36 @@ FIXED_VOICE_PITCHES = {
     "en_US-libritts_r-medium": 1.2,
     "en_US-ljspeech-high": 1.2,
     "en_US-ljspeech-medium": 1.2,
+    "en_US-mike-medium": 1.2,
     "en_US-norman-medium": 1.4,
+    "en_US-reza_ibrahim-medium": 1.2,
     "en_US-ryan-high": 1.2,
     "en_US-ryan-low": 0.8,
     "en_US-ryan-medium": 1.2,
 }
 
+def _lookup_voice_entry(voice_id, mapping):
+    """Look up a voice ID/filename case-insensitively without false short-substring matches."""
+    if not voice_id:
+        return None
+    cleaned = str(voice_id).strip()
+    if cleaned.lower().endswith(".onnx"):
+        cleaned = cleaned[:-5]
+    cleaned_lower = cleaned.lower()
+    lower_map = {k.lower(): v for k, v in mapping.items()}
+    if cleaned_lower in lower_map:
+        return lower_map[cleaned_lower]
+    # Longest key first prevents a shorter ID from shadowing a more specific one
+    for key_lower in sorted(lower_map.keys(), key=len, reverse=True):
+        if cleaned_lower.endswith(f"-{key_lower}") or key_lower in cleaned_lower:
+            return lower_map[key_lower]
+    return None
+
+
 def get_pitch_for_voice(voice_id):
     """Returns the fixed pitch for the specified voice model ID or filename, defaulting to 1.0."""
-    if not voice_id:
-        return 1.0
-    cleaned = str(voice_id).replace(".onnx", "").strip()
-    if cleaned in FIXED_VOICE_PITCHES:
-        return FIXED_VOICE_PITCHES[cleaned]
-    for k, v in FIXED_VOICE_PITCHES.items():
-        if cleaned == k or cleaned.endswith(f"-{k}") or k in cleaned:
-            return v
-    return 1.0
+    val = _lookup_voice_entry(voice_id, FIXED_VOICE_PITCHES)
+    return val if val is not None else 1.0
 
 # Simplified 5-choice speeds per voice model: Slower, Slow, Normal, Fast, Super Fast
 SPEED_CHOICES = ["Slower", "Slow", "Normal", "Fast", "Super Fast"]
@@ -178,6 +194,7 @@ VOICE_MODEL_SPEEDS = {
     "en_GB-northern_english_male-medium": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_GB-semaine-medium": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
     "en_GB-southern_english_female-low": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
+    "en_GB-southern_english_female-medium": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.7, "Fast": 0.9, "Super Fast": 1.1},
     "en_GB-vctk-medium": {"Slower": 0.2, "Slow": 0.3, "Normal": 0.4, "Fast": 0.9, "Super Fast": 1.2},
     "en_US-amy-low": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_US-amy-medium": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
@@ -186,9 +203,11 @@ VOICE_MODEL_SPEEDS = {
     "en_US-danny-low": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.6, "Fast": 0.9, "Super Fast": 1.2},
     "en_US-hfc_female-medium": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
     "en_US-hfc_male-medium": {"Slower": 0.7, "Slow": 0.8, "Normal": 0.9, "Fast": 1.2, "Super Fast": 1.5},
+    "en_US-hifi_tts_92-medium": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.7, "Fast": 0.9, "Super Fast": 1.1},
     "en_US-joe-medium": {"Slower": 0.7, "Slow": 0.8, "Normal": 0.9, "Fast": 1.2, "Super Fast": 1.5},
     "en_US-john-medium": {"Slower": 0.8, "Slow": 0.9, "Normal": 1.0, "Fast": 1.2, "Super Fast": 1.4},
     "en_US-kathleen-low": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
+    "en_US-kathleen-medium": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.7, "Fast": 0.9, "Super Fast": 1.1},
     "en_US-kristin-medium": {"Slower": 0.8, "Slow": 0.9, "Normal": 1.0, "Fast": 1.2, "Super Fast": 1.4},
     "en_US-kusal-medium": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_US-l2arctic-medium": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
@@ -199,7 +218,9 @@ VOICE_MODEL_SPEEDS = {
     "en_US-libritts_r-medium": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_US-ljspeech-high": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
     "en_US-ljspeech-medium": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.8, "Fast": 1.1, "Super Fast": 1.4},
+    "en_US-mike-medium": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.7, "Fast": 0.9, "Super Fast": 1.1},
     "en_US-norman-medium": {"Slower": 0.4, "Slow": 0.5, "Normal": 0.6, "Fast": 0.9, "Super Fast": 1.2},
+    "en_US-reza_ibrahim-medium": {"Slower": 0.6, "Slow": 0.7, "Normal": 0.9, "Fast": 1.1, "Super Fast": 1.3},
     "en_US-ryan-high": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_US-ryan-low": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
     "en_US-ryan-medium": {"Slower": 0.5, "Slow": 0.6, "Normal": 0.7, "Fast": 1.0, "Super Fast": 1.3},
@@ -218,13 +239,9 @@ def get_speed_for_voice(voice_id, speed_mode="Normal"):
     if not voice_id:
         return {"Slower": 0.8, "Slow": 0.9, "Normal": 1.0, "Fast": 1.2, "Super Fast": 1.4}.get(speed_mode, 1.0)
 
-    cleaned = str(voice_id).replace(".onnx", "").strip()
-    if cleaned in VOICE_MODEL_SPEEDS:
-        return VOICE_MODEL_SPEEDS[cleaned].get(speed_mode, 1.0)
-
-    for k, v in VOICE_MODEL_SPEEDS.items():
-        if cleaned == k or cleaned.endswith(f"-{k}") or k in cleaned:
-            return v.get(speed_mode, 1.0)
+    entry = _lookup_voice_entry(voice_id, VOICE_MODEL_SPEEDS)
+    if entry is not None:
+        return entry.get(speed_mode, 1.0)
 
     return {"Slower": 0.8, "Slow": 0.9, "Normal": 1.0, "Fast": 1.2, "Super Fast": 1.4}.get(speed_mode, 1.0)
 
@@ -1635,6 +1652,10 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         # Initial UI update
         self._setup_lang_chooser()
 
+        # Prompt to download offline voices when none are installed (e.g., lightweight .deb)
+        if not self.installed_models and os.environ.get("READALOUD_NO_VOICE_PROMPT") != "1":
+            GLib.idle_add(self._maybe_prompt_voice_download)
+
         # Set default values for speed if they exist
         if "speed" in self.default_settings:
             GLib.idle_add(self.speed_chooser.set_value, self.default_settings["speed"])
@@ -2472,8 +2493,28 @@ class ReadAloudWindow(Adw.ApplicationWindow):
             self.lang_code = self.lang_name_to_code.get(first_lang, "en")
             self._update_voice_chooser(first_lang)
 
-        # Connect signal
-        self.lang_chooser.connect("notify::selected", self._on_lang_changed)
+        # Connect signal once (safe to re-run after downloading voice packs)
+        if not getattr(self, "_lang_chooser_connected", False):
+            self.lang_chooser.connect("notify::selected", self._on_lang_changed)
+            self._lang_chooser_connected = True
+
+    def _maybe_prompt_voice_download(self):
+        if self.installed_models:
+            return False
+        self.open_voice_downloader(first_run=True)
+        return False
+
+    def open_voice_downloader(self, first_run=False):
+        from .voice_downloader import DEFAULT_VERSION, create_voice_downloader_dialog
+        app = self.get_application()
+        version = getattr(app, "app_version", None) or DEFAULT_VERSION
+        dialog = create_voice_downloader_dialog(
+            version=version,
+            transient_for=self,
+            on_complete=self._setup_lang_chooser,
+            first_run=first_run,
+        )
+        dialog.present()
 
     def _on_lang_changed(self, dropdown, _):
         item = self.lang_chooser.get_selected_item()
@@ -3535,6 +3576,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
             engine = 'piper'
             selected_voice = self._get_selected_voice_name()
+            if not selected_voice:
+                self._show_error(_("No offline voice models are installed yet. Please download a voice pack to start reading."))
+                if os.environ.get("READALOUD_NO_VOICE_PROMPT") != "1":
+                    self.open_voice_downloader(first_run=True)
+                return
             pitch = self._get_pitch_for_voice(selected_voice)
             speed = self.speed_chooser.get_value()
             lang_code = self.lang_code
@@ -3706,6 +3752,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
         total = len(pages_to_export)
         engine = 'piper'
         selected_voice = self._get_selected_voice_name()
+        if not selected_voice:
+            self._show_error(_("No offline voice models are installed yet. Please download a voice pack to start reading."))
+            if os.environ.get("READALOUD_NO_VOICE_PROMPT") != "1":
+                self.open_voice_downloader(first_run=True)
+            return
         pitch = self._get_pitch_for_voice(selected_voice)
         speed = self.speed_chooser.get_value()
         lang_code = self.lang_code
@@ -4977,6 +5028,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         engine = 'piper'
         selected_voice = self._get_selected_voice_name()
+        if not selected_voice:
+            self._show_error(_("No offline voice models are installed yet. Please download a voice pack to start reading."))
+            if os.environ.get("READALOUD_NO_VOICE_PROMPT") != "1":
+                self.open_voice_downloader(first_run=True)
+            return
         pitch = self._get_pitch_for_voice(selected_voice)
         speed = self.speed_chooser.get_value()
         lang_code = self.lang_code
@@ -5269,6 +5325,11 @@ class ReadAloudWindow(Adw.ApplicationWindow):
 
         engine = 'piper'
         selected_voice = self._get_selected_voice_name()
+        if not selected_voice:
+            self._show_error(_("No offline voice models are installed yet. Please download a voice pack to start reading."))
+            if os.environ.get("READALOUD_NO_VOICE_PROMPT") != "1":
+                self.open_voice_downloader(first_run=True)
+            return
         pitch = self._get_pitch_for_voice(selected_voice)
         speed = self.speed_chooser.get_value()
 

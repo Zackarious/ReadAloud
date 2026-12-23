@@ -50,6 +50,39 @@ from .bubble import ListenerBubbleWindow
 from .software_updater import SoftwareUpdateDialog, create_app_icon_image
 
 CHANGELOG_XML = r"""
+<p><em>Version 1.9.7 - (23 December 2026)</em></p>
+<p>Version 1.9.7 expands ReadAloud's curated English neural voice library from 35 to 40 voices—adding 1 new UK voice and 4 new US voices while removing en_US-sam-medium—fixes missing Flatpak/Meson packaging of all 5 new voices, introduces a lightweight Debian/Ubuntu (.deb) installer with on-demand balanced voice packs and a native Libadwaita downloader, balances multi-part downloads 50/50 across Windows, Linux AppImage, and macOS, hardens retry/corruption/zero-voice/path-safety paths, adds automated repository drift-guard tests, and refreshes README.md (467 passing tests across 37 modules).</p>
+
+<p><em>Features and Fixes Removed:</em></p>
+<ul>
+  <li><em>Low-Quality en_US-sam-medium Voice Model (models/):</em> Removed en_US-sam-medium.onnx and en_US-sam-medium.onnx.json from the local model library. <em>Reason:</em> Audition testing showed the model's speech quality was too low compared to the rest of the curated English voice collection.</li>
+  <li><em>Hardcoded Legacy Icons, Unused Pillow &amp; Outdated Split/Version Hardcoding:</em> Removed unused data/icons/scalable/actions/im.bernard.Parolu.{pitch,speed}-symbolic.svg icons, removed unused Pillow from build_linux/build_appimage.sh, .github/workflows/build-windows.yml, and requirements-windows.txt, removed obsolete 8-model .deb pruning in build_linux/build_deb.sh, removed silent || true guards on pip install and Windows data copies, and eliminated hardcoded version/2-slice constants in CI upload steps, build_windows/installer.iss (OutputBaseFilename and TotalSlices), build_macos/build_macos.sh, build_linux/appimage_launcher.py, src/window.py, and src/main.py. <em>Reason:</em> Prevents dead assets, bloated bundles, silent broken builds, and version/slice drift on future releases.</li>
+</ul>
+
+<p><em>Features and Fixes Added:</em></p>
+<ul>
+  <li><em>5 New Calibrated US &amp; UK Neural Voices (models/, models/meson.build &amp; src/window.py):</em> Downloaded en_GB-southern_english_female-medium (28-speaker UK voice) and en_US-kathleen-medium from rhasspy/piper-voices, added all 5 missing .onnx/.onnx.json pairs to models/meson.build (80/80 files synced), and added custom FIXED_VOICE_PITCHES and VOICE_MODEL_SPEEDS calibrations: en_GB-southern_english_female-medium (pitch 1.2; speeds 0.4/0.5/0.7/0.9/1.1), en_US-hifi_tts_92-medium (pitch 1.1; speeds 0.4/0.5/0.7/0.9/1.1), en_US-kathleen-medium (pitch 1.1; speeds 0.4/0.5/0.7/0.9/1.1), en_US-mike-medium (pitch 1.2; speeds 0.4/0.5/0.7/0.9/1.1), and en_US-reza_ibrahim-medium (pitch 1.2; speeds 0.6/0.7/0.9/1.1/1.3). <em>Reason:</em> Expands the offline English library from 35 to 40 voices and ensures Flatpak/Meson builds install every single voice.</li>
+  <li><em>Lightweight Debian (.deb) Voice Pack Builder (build_linux/build_voice_packs.py &amp; build_linux/build_deb.sh):</em> Implemented Option C packaging so default .deb builds stay ~150–250 MB while emitting balanced locale .tar.gz voice packs (&lt; 1.5 GB each: en_GB, en_US-part1, en_US-part2) with fail-fast checks for empty model directories or missing .onnx.json sidecars (BUNDLE_ALL_MODELS=1 remains available for full offline .deb builds). <em>Reason:</em> Permanently eliminates GitHub's 2.0 GiB release asset ceiling failure as the voice library grows.</li>
+  <li><em>On-Demand Offline Voice Pack Downloader (src/voice_downloader.py, src/meson.build, src/window.ui &amp; src/main.py):</em> Added a native Libadwaita Download Offline Voices dialog (auto-prompted on startup when zero voices are installed and accessible anytime via app.download-voices in the primary menu) featuring GitHub release discovery, per-pack checkboxes, live MB/s progress, pause/resume HTTP Range support, HTTP 416 stale-partial recovery, corrupt-archive cleanup, and flat tar extraction blocking path traversal, symlinks, and non-voice files. <em>Reason:</em> Gives lightweight .deb users a seamless, safe first-run voice setup without third-party dependencies.</li>
+  <li><em>Zero-Voice Playback &amp; Export Guards (src/window.py):</em> Guarded read_text(), on_save_audio_response(), _batch_export_tabs_audio(), and the Save Audio Before Closing per-tab handler so invoking synthesis with zero installed voices shows a friendly prompt and opens Download Offline Voices. <em>Reason:</em> Prevents calling Piper with an empty voice ID on fresh or offline .deb installs.</li>
+  <li><em>Automated Repository Drift-Guard &amp; Downloader Test Suites (tests/test_repo_integrity.py &amp; tests/test_voice_downloader.py):</em> Added 20 new tests (467 total across 37 modules) guarding models/ vs models/meson.build vs pitch/speed calibration dicts, src/*.py vs src/meson.build and ReadAloud.spec hiddenimports, GResource assets, version parity across 16 files, wildcard CI workflows, dynamic macOS/Inno Setup versions, case-insensitive voice lookups, balanced voice pack creation, HTTP 416 recovery, and corrupt-archive cleanup. <em>Reason:</em> Permanently prevents packaging omissions, version drift, and download regressions.</li>
+</ul>
+
+<p><em>Features and Fixes Updated:</em></p>
+<ul>
+  <li><em>50/50 Balanced Multi-Volume Split Slices (build_linux/build_appimage.sh, build_macos/build_macos.sh, build_windows/build_arm64_portable.py, build_windows/installer.iss &amp; .github/workflows/build-windows.yml):</em> Replaced fixed 1.8 GB slice sizes with dynamic 50/50 balanced halves (~1.4 GB each, falling back to 1800 MB chunks above 3.8 GB), added streaming Python splitting for macOS/Windows portable archives, and passed dynamic /DMyDiskSliceSize and /DMyTotalSlices to Inno Setup. <em>Reason:</em> Balances download parts evenly across every platform while staying safely under GitHub's 2.0 GiB ceiling.</li>
+  <li><em>Multi-Slice AppImage Launcher &amp; Software Updater Hardening (build_linux/appimage_launcher.py &amp; src/software_updater.py):</em> Generalized SetupController.assemble() for 2+ ordered slices, added dynamic numeric suffix parsing and retry caps for repeated HTTP 416 (max 2) and network errors (max 5), added _resolve_numbered_assets() and _resolve_voice_pack_assets() to pick up .003+ slices and .deb voice packs, sanitized downloaded asset.name against path traversal, and added src.voice_downloader to build_windows/ReadAloud.spec hiddenimports. <em>Reason:</em> Prevents infinite retry hangs, missing slice downloads, unsafe filenames, and missing Windows bundle modules.</li>
+  <li><em>Case-Insensitive, Safe Voice Pitch &amp; Speed Lookups (src/window.py):</em> Added _lookup_voice_entry() performing case-insensitive .onnx stripping and longest-key-first matching across FIXED_VOICE_PITCHES and VOICE_MODEL_SPEEDS. <em>Reason:</em> Ensures uppercase/mixed-case voice filenames receive calibrated pitch and speed settings without short-ID shadowing.</li>
+  <li><em>Wildcard CI Release Uploads &amp; Windows Dependency Sync (.github/workflows/build-deb.yml, .github/workflows/build-windows.yml, requirements-windows.txt &amp; build_windows/build.bat):</em> Switched release/artifact uploads to version wildcards (also uploading .deb voice packs), added pathvalidate to requirements-windows.txt, and returned non-zero exit codes when Inno Setup fails in build.bat. <em>Reason:</em> Keeps CI resilient across future version bumps and prevents silently ignoring build failures.</li>
+  <li><em>Comprehensive Documentation, Test Table &amp; Version Updates (README.md, src/wikipedia_importer.py &amp; project manifests):</em> Updated README.md with macOS platform badges, clarified optional online features, updated keyboard shortcuts (discrete speed presets and Ctrl+Shift+W/Ctrl+J unwrap text), fixed the macOS 1.9.7 extract command and gschema.xml filename, updated Flatpak Builder instructions, added missing source dependencies, documented 50/50 split slices and Option C .deb downloads, regenerated the exact 37-module / 467-test breakdown table, expanded Repository Structure, updated User-Agent to ReadAloud/1.9.7, renamed voice test methods from 35 to 40, and bumped version to 1.9.7 across all project manifests. <em>Reason:</em> Keeps user and developer documentation strictly synchronized with Version 1.9.7.</li>
+</ul>
+
+<p><em>Features and Fixes Visual Changes and UI Updates:</em></p>
+<ul>
+  <li><em>Expanded Voice Selector Library (40 Voices):</em> The English (UK) and English (US) voice dropdown menus now list 12 UK and 28 US calibrated neural voices (40 total) across Flatpak, Meson, AppImage, Windows, and macOS builds with speed/quality labels. <em>Reason:</em> Gives users more natural narration options directly in the existing selector without UI clutter.</li>
+  <li><em>Native Download Offline Voices Menu Entry &amp; Dialog:</em> Added Menu → Download Offline Voices… opening a clean Libadwaita dialog with per-pack checkboxes, live progress bar, MB/s speed readout, and cancel/resume feedback (plus updated AppImage launcher ~1.4 GB balanced slice labels and Option C .deb card copy in Software Update). <em>Reason:</em> Makes installing and managing offline voice packs simple and approachable for non-technical users.</li>
+</ul>
+
 <p><em>Version 1.9.6 - (22 December 2026)</em></p>
 <p>Version 1.9.6 hardens cross-platform file, path, archive, and encoding compatibility across Linux (AppImage, Flatpak, native), Windows, and macOS—eliminating wildcard glob bugs, loose ~/.local/share file placement, case-sensitivity mismatches in voice loading and EPUB/DOCX archives, relative XDG_DATA_HOME issues, Windows reserved/trailing-dot export filenames, virtual-location save crashes, and non-UTF-8 text file errors.</p>
 
@@ -2007,7 +2040,7 @@ class AboutReadAloudWindow(Adw.Window):
     application_name = GObject.Property(type=str, default='ReadAloud')
     application_icon = GObject.Property(type=str, default='im.zackarious.ReadAloud')
     developer_name = GObject.Property(type=str, default='zackarious')
-    version = GObject.Property(type=str, default='Version 1.9.6 - (22 December 2026)')
+    version = GObject.Property(type=str, default='Version 1.9.7 - (23 December 2026)')
     website = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
     issue_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud/issues')
     support_url = GObject.Property(type=str, default='https://github.com/Zackarious/ReadAloud')
@@ -2113,7 +2146,7 @@ class AboutReadAloudWindow(Adw.Window):
         box.append(dev_label)
 
         # Version
-        ver_label = Gtk.Label(label="Version 1.9.6 - (22 December 2026)")
+        ver_label = Gtk.Label(label="Version 1.9.7 - (23 December 2026)")
         ver_label.add_css_class("caption")
         ver_label.add_css_class("dim-label")
         box.append(ver_label)
@@ -2470,7 +2503,7 @@ class AboutReadAloudWindow(Adw.Window):
 class ReadAloudApplication(Adw.Application):
     """The main application singleton class."""
 
-    def __init__(self, version: str = "1.9.6"):
+    def __init__(self, version: str = "1.9.7"):
         app_flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if sys.platform == "win32":
             app_flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -2480,6 +2513,7 @@ class ReadAloudApplication(Adw.Application):
         self.create_action('quit', self._on_quit_action, ['<primary>q'])
         self.create_action('about', self.on_about_action)
         self.create_action('changelog', self.on_changelog_action)
+        self.create_action('download-voices', self.on_download_voices_action)
         self.create_action('check-updates', self.on_check_updates_action)
         self.create_action('error-log', self.on_error_log_action)
         self.create_action('toggle-bubble', self.on_toggle_bubble_action)
@@ -2586,10 +2620,24 @@ class ReadAloudApplication(Adw.Application):
         about.stack.set_visible_child_name("changelogs")
         about.present()
 
+    def on_download_voices_action(self, widget, _):
+        """Callback for the app.download-voices action to present the offline voice pack downloader."""
+        win = self.props.active_window
+        if win is not None and hasattr(win, "open_voice_downloader"):
+            win.open_voice_downloader(first_run=False)
+            return
+        from .voice_downloader import DEFAULT_VERSION, create_voice_downloader_dialog
+        dialog = create_voice_downloader_dialog(
+            version=getattr(self, "app_version", None) or DEFAULT_VERSION,
+            transient_for=win,
+        )
+        dialog.present()
+
     def on_check_updates_action(self, widget, _):
         """Callback for the app.check-updates action to present the Software Update dialog."""
+        from .software_updater import DEFAULT_CURRENT_VERSION
         dialog = SoftwareUpdateDialog(
-            current_version=getattr(self, "app_version", "1.9.6"),
+            current_version=getattr(self, "app_version", None) or DEFAULT_CURRENT_VERSION,
             transient_for=self.props.active_window,
         )
         dialog.present()
@@ -2637,4 +2685,4 @@ def main(version):
     return result
 
 if __name__ == "__main__":
-    main("1.9.6")
+    main("1.9.7")

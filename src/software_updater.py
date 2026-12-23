@@ -30,7 +30,7 @@ GITHUB_REPO = "Zackarious/ReadAloud"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 GITHUB_LATEST_HTML_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 GITHUB_LATEST_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-DEFAULT_CURRENT_VERSION = "1.9.6"
+DEFAULT_CURRENT_VERSION = "1.9.7"
 
 
 @dataclass
@@ -218,6 +218,38 @@ def _resolve_asset(
     )
 
 
+def _resolve_numbered_assets(
+    release_assets: dict[str, ReleaseAsset],
+    tag_name: str,
+    prefix: str,
+    pattern: str,
+    fallback_names: list[str],
+) -> list[ReleaseAsset]:
+    """Return all release assets matching pattern in numeric order, falling back when absent."""
+    regex = re.compile(pattern, re.IGNORECASE)
+    matches: list[tuple[int, ReleaseAsset]] = []
+    for name, asset in release_assets.items():
+        m = regex.match(name)
+        if m:
+            matches.append((int(m.group(1)), asset))
+    if matches:
+        matches.sort(key=lambda item: item[0])
+        return [asset for _, asset in matches]
+    return [_resolve_asset(release_assets, tag_name, fn) for fn in fallback_names]
+
+
+def _resolve_voice_pack_assets(
+    release_assets: dict[str, ReleaseAsset],
+    ver: str,
+) -> list[ReleaseAsset]:
+    """Return optional external voice pack archives matching the release version."""
+    regex = re.compile(rf"^ReadAloud-{re.escape(ver)}-voices-.*\.tar\.gz$", re.IGNORECASE)
+    return sorted(
+        (asset for name, asset in release_assets.items() if regex.match(name)),
+        key=lambda a: a.name.lower(),
+    )
+
+
 def build_upgrade_profile(
     target_version: str,
     release_assets: list[ReleaseAsset] | None = None,
@@ -249,8 +281,16 @@ def build_upgrade_profile(
     # =========================================================================
     if plat == "win32":
         if arch == "arm64":
-            arm_zip1 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-windows-arm64-portable.zip.001")
-            arm_zip2 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-windows-arm64-portable.zip.002")
+            arm_zips = _resolve_numbered_assets(
+                asset_lookup,
+                tag,
+                f"ReadAloud-{ver}-windows-arm64-portable.zip.",
+                rf"^ReadAloud-{re.escape(ver)}-windows-arm64-portable\.zip\.(\d+)$",
+                [
+                    f"ReadAloud-{ver}-windows-arm64-portable.zip.001",
+                    f"ReadAloud-{ver}-windows-arm64-portable.zip.002",
+                ],
+            )
             win_setup = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Setup-x64.exe")
 
             opt_arm = UpgradePathOption(
@@ -258,11 +298,11 @@ def build_upgrade_profile(
                 title=_("Windows ARM64 Portable Edition (Recommended)"),
                 summary=_("Native ARM64 build for Snapdragon X Elite, Microsoft Surface, and Windows on ARM."),
                 steps=[
-                    _("Download both split archive parts (.zip.001 and .zip.002) into the same folder."),
+                    _("Download all split archive parts (.zip.001+) into the same folder."),
                     _("Close ReadAloud before extracting."),
                     _("Extract .zip.001 with 7-Zip, WinRAR, or Windows Explorer to replace your portable folder."),
                 ],
-                assets=[arm_zip1, arm_zip2],
+                assets=arm_zips,
                 recommended=True,
             )
             opt_x64_emu = UpgradePathOption(
@@ -291,10 +331,26 @@ def build_upgrade_profile(
         is_portable_install = bool(frozen and not has_uninstaller and not in_programs_dir)
 
         win_setup = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Setup-x64.exe")
-        win_bin1 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Setup-x64-1.bin")
-        win_bin2 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Setup-x64-2.bin")
-        port_7z1 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Portable-x64.7z.001")
-        port_7z2 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-Windows-Portable-x64.7z.002")
+        win_bins = _resolve_numbered_assets(
+            asset_lookup,
+            tag,
+            f"ReadAloud-{ver}-Windows-Setup-x64-",
+            rf"^ReadAloud-{re.escape(ver)}-Windows-Setup-x64-(\d+)\.bin$",
+            [
+                f"ReadAloud-{ver}-Windows-Setup-x64-1.bin",
+                f"ReadAloud-{ver}-Windows-Setup-x64-2.bin",
+            ],
+        )
+        port_7zs = _resolve_numbered_assets(
+            asset_lookup,
+            tag,
+            f"ReadAloud-{ver}-Windows-Portable-x64.7z.",
+            rf"^ReadAloud-{re.escape(ver)}-Windows-Portable-x64\.7z\.(\d+)$",
+            [
+                f"ReadAloud-{ver}-Windows-Portable-x64.7z.001",
+                f"ReadAloud-{ver}-Windows-Portable-x64.7z.002",
+            ],
+        )
 
         opt_installer = UpgradePathOption(
             option_id="windows_x64_installer",
@@ -304,10 +360,10 @@ def build_upgrade_profile(
             ),
             steps=[
                 _("Download ReadAloud-{ver}-Windows-Setup-x64.exe (2.5 MB Setup Launcher).").format(ver=ver),
-                _("Double-click the .exe; Setup automatically offers to download the two .bin data slices directly into your folder (or download them manually below)."),
+                _("Double-click the .exe; Setup automatically offers to download the .bin data slices directly into your folder (or download them manually below)."),
                 _("Follow the wizard prompts to complete the in-place upgrade."),
             ],
-            assets=[win_setup, win_bin1, win_bin2],
+            assets=[win_setup, *win_bins],
             recommended=not is_portable_install,
         )
         opt_portable = UpgradePathOption(
@@ -315,10 +371,10 @@ def build_upgrade_profile(
             title=_("Windows Portable Edition (x64 .7z)"),
             summary=_("Self-contained portable folder requiring no administrator rights or registry changes."),
             steps=[
-                _("Download both .7z.001 and .7z.002 into the same folder."),
+                _("Download all split archive parts (.7z.001+) into the same folder."),
                 _("Close ReadAloud, then extract ReadAloud-{ver}-Windows-Portable-x64.7z.001 using 7-Zip or WinRAR.").format(ver=ver),
             ],
-            assets=[port_7z1, port_7z2],
+            assets=port_7zs,
             recommended=is_portable_install,
         )
 
@@ -335,8 +391,16 @@ def build_upgrade_profile(
     # 2. Apple macOS
     # =========================================================================
     if plat == "darwin":
-        mac_zip1 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-macos-universal.zip.001")
-        mac_zip2 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-macos-universal.zip.002")
+        mac_zips = _resolve_numbered_assets(
+            asset_lookup,
+            tag,
+            f"ReadAloud-{ver}-macos-universal.zip.",
+            rf"^ReadAloud-{re.escape(ver)}-macos-universal\.zip\.(\d+)$",
+            [
+                f"ReadAloud-{ver}-macos-universal.zip.001",
+                f"ReadAloud-{ver}-macos-universal.zip.002",
+            ],
+        )
         cmd = (
             f"cd ~/Downloads && cat ReadAloud-{ver}-macos-universal.zip.* > ReadAloud.zip "
             f"&& unzip -o ReadAloud.zip && mv -f ReadAloud.app /Applications/"
@@ -346,11 +410,11 @@ def build_upgrade_profile(
             title=_("macOS Universal Application (Apple Silicon & Intel)"),
             summary=_("Universal .app bundle supporting M1/M2/M3/M4 Apple Silicon and Intel Macs."),
             steps=[
-                _("Download both .zip.001 and .zip.002 into your Downloads folder."),
+                _("Download all split archive parts (.zip.001+) into your Downloads folder."),
                 _("Extract with The Unarchiver / 7-Zip, or run the Terminal command below."),
                 _("Replace ReadAloud.app in your /Applications folder."),
             ],
-            assets=[mac_zip1, mac_zip2],
+            assets=mac_zips,
             cli_command=cmd,
             recommended=True,
         )
@@ -377,9 +441,18 @@ def build_upgrade_profile(
     )
 
     appimage_launcher = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-linux-x86_64.AppImage")
-    appimage_s1 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-linux-x86_64.AppImage.001")
-    appimage_s2 = _resolve_asset(asset_lookup, tag, f"ReadAloud-{ver}-linux-x86_64.AppImage.002")
+    appimage_slices = _resolve_numbered_assets(
+        asset_lookup,
+        tag,
+        f"ReadAloud-{ver}-linux-x86_64.AppImage.",
+        rf"^ReadAloud-{re.escape(ver)}-linux-x86_64\.AppImage\.(\d+)$",
+        [
+            f"ReadAloud-{ver}-linux-x86_64.AppImage.001",
+            f"ReadAloud-{ver}-linux-x86_64.AppImage.002",
+        ],
+    )
     deb_pkg = _resolve_asset(asset_lookup, tag, f"readaloud_{ver}_amd64.deb")
+    voice_packs = _resolve_voice_pack_assets(asset_lookup, ver)
 
     opt_appimage = UpgradePathOption(
         option_id="linux_appimage",
@@ -391,7 +464,7 @@ def build_upgrade_profile(
             _("Download ReadAloud-{ver}-linux-x86_64.AppImage.").format(ver=ver),
             _("Make it executable (chmod +x) and launch it; the built-in setup assistant handles the rest automatically."),
         ],
-        assets=[appimage_launcher, appimage_s1, appimage_s2],
+        assets=[appimage_launcher, *appimage_slices],
         cli_command=f"chmod +x ~/Downloads/ReadAloud-{ver}-linux-x86_64.AppImage && ~/Downloads/ReadAloud-{ver}-linux-x86_64.AppImage",
         recommended=False,
     )
@@ -399,12 +472,15 @@ def build_upgrade_profile(
     opt_deb = UpgradePathOption(
         option_id="linux_deb",
         title=_("Debian / Ubuntu Native Package (.deb)"),
-        summary=_("System-wide APT package for Ubuntu, Debian, Linux Mint, Pop!_OS, and derivatives."),
+        summary=_(
+            "Lightweight system-wide APT package for Ubuntu, Debian, Linux Mint, and Pop!_OS. Offline voice packs download automatically on first launch."
+        ),
         steps=[
             _("Download readaloud_{ver}_amd64.deb into your Downloads folder.").format(ver=ver),
             _("Install over your current version via APT using the command below."),
+            _("Launch ReadAloud and use the built-in voice downloader if prompted (or pick packs from Menu → Download Offline Voices)."),
         ],
-        assets=[deb_pkg],
+        assets=[deb_pkg, *voice_packs],
         cli_command=f"sudo apt install ~/Downloads/readaloud_{ver}_amd64.deb",
         recommended=False,
     )
@@ -570,8 +646,11 @@ def download_release_asset(
     """Downloads a ReleaseAsset into dest_dir with live speed progress and atomic .part rename."""
     target_dir = dest_dir if dest_dir is not None else get_downloads_directory()
     target_dir.mkdir(parents=True, exist_ok=True)
-    final_path = target_dir / asset.name
-    part_path = target_dir / f"{asset.name}.part"
+    safe_name = Path(str(asset.name).replace("\\", "/")).name
+    if not safe_name or safe_name in (".", ".."):
+        raise ValueError(f"Invalid release asset filename: {asset.name!r}")
+    final_path = target_dir / safe_name
+    part_path = target_dir / f"{safe_name}.part"
 
     req = urllib.request.Request(
         asset.download_url,

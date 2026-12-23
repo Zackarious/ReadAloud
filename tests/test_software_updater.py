@@ -66,15 +66,15 @@ class TestSoftwareUpdater(unittest.TestCase):
         Adw.init()
 
     def test_version_parsing_and_comparison(self):
-        self.assertEqual(parse_version_tuple("v1.9.6"), (1, 9, 6))
-        self.assertEqual(parse_version_tuple("Version 1.9.6 - (22 December 2026)"), (1, 9, 6))
-        self.assertEqual(clean_version_string("v1.9.6"), "1.9.6")
+        self.assertEqual(parse_version_tuple("v1.9.7"), (1, 9, 7))
+        self.assertEqual(parse_version_tuple("Version 1.9.7 - (23 December 2026)"), (1, 9, 7))
+        self.assertEqual(clean_version_string("v1.9.7"), "1.9.7")
 
-        self.assertTrue(is_newer_version("1.9.6", "1.9.5"))
         self.assertTrue(is_newer_version("1.9.7", "1.9.6"))
-        self.assertTrue(is_newer_version("v2.0.0", "1.9.6"))
-        self.assertFalse(is_newer_version("1.9.6", "1.9.6"))
-        self.assertFalse(is_newer_version("1.9.5", "1.9.6"))
+        self.assertTrue(is_newer_version("1.9.8", "1.9.7"))
+        self.assertTrue(is_newer_version("v2.0.0", "1.9.7"))
+        self.assertFalse(is_newer_version("1.9.7", "1.9.7"))
+        self.assertFalse(is_newer_version("1.9.6", "1.9.7"))
 
     def test_format_byte_size(self):
         self.assertEqual(format_byte_size(0), "")
@@ -114,6 +114,62 @@ class TestSoftwareUpdater(unittest.TestCase):
             self.assertTrue(prof_inst.options[0].recommended)
             self.assertEqual(prof_inst.options[0].option_id, "windows_x64_installer")
             self.assertEqual(prof_inst.options[0].assets[0].name, "ReadAloud-1.8.22-Windows-Setup-x64.exe")
+
+    def test_updater_discovers_extra_slices_and_deb_voice_packs(self):
+        assets = [
+            ReleaseAsset("ReadAloud-1.9.7-linux-x86_64.AppImage", "https://x/launcher", 100),
+            ReleaseAsset("ReadAloud-1.9.7-linux-x86_64.AppImage.001", "https://x/s1", 100),
+            ReleaseAsset("ReadAloud-1.9.7-linux-x86_64.AppImage.002", "https://x/s2", 100),
+            ReleaseAsset("ReadAloud-1.9.7-linux-x86_64.AppImage.003", "https://x/s3", 100),
+            ReleaseAsset("readaloud_1.9.7_amd64.deb", "https://x/deb", 100),
+            ReleaseAsset("ReadAloud-1.9.7-voices-en_GB.tar.gz", "https://x/gb", 100),
+            ReleaseAsset("ReadAloud-1.9.7-voices-en_US-part1.tar.gz", "https://x/us1", 100),
+        ]
+        prof = build_upgrade_profile(
+            "1.9.7",
+            release_assets=assets,
+            sys_platform="linux",
+            machine="x86_64",
+            env={},
+            debian_version_exists=True,
+            flatpak_info_exists=False,
+        )
+        by_id = {opt.option_id: opt for opt in prof.options}
+        appimage_names = [a.name for a in by_id["linux_appimage"].assets]
+        self.assertIn("ReadAloud-1.9.7-linux-x86_64.AppImage.003", appimage_names)
+        deb_names = [a.name for a in by_id["linux_deb"].assets]
+        self.assertEqual(
+            deb_names,
+            [
+                "readaloud_1.9.7_amd64.deb",
+                "ReadAloud-1.9.7-voices-en_GB.tar.gz",
+                "ReadAloud-1.9.7-voices-en_US-part1.tar.gz",
+            ],
+        )
+
+    def test_download_release_asset_sanitizes_filename(self):
+        import io
+        from src.software_updater import download_release_asset
+
+        class _Resp:
+            def __init__(self):
+                self._bio = io.BytesIO(b"abc")
+                self.headers = {"Content-Length": "3"}
+            def read(self, n=-1):
+                return self._bio.read(n)
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "dl"
+            asset = ReleaseAsset("../../evil.deb", "https://example.invalid/evil.deb", 3)
+            with patch("urllib.request.urlopen", return_value=_Resp()):
+                out = download_release_asset(asset, dest_dir=dest)
+            self.assertEqual(out.parent, dest)
+            self.assertEqual(out.name, "evil.deb")
+            self.assertFalse((Path(tmp).parent / "evil.deb").exists())
 
     def test_windows_arm64_upgrade_path(self):
         prof = build_upgrade_profile(
@@ -208,7 +264,7 @@ class TestSoftwareUpdater(unittest.TestCase):
             ],
         }
         rel = fetch_latest_github_release(
-            current_version="1.9.6",
+            current_version="1.9.7",
             opener=lambda _req, timeout=10.0: _FakeHttpResponse(json.dumps(payload).encode("utf-8")),
         )
         self.assertEqual(rel.version, "1.8.22")
@@ -228,7 +284,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.2",
             )
 
-        rel_fb = fetch_latest_github_release(current_version="1.9.6", opener=rate_limited_opener)
+        rel_fb = fetch_latest_github_release(current_version="1.9.7", opener=rate_limited_opener)
         self.assertEqual(rel_fb.version, "1.9.2")
         self.assertEqual(rel_fb.tag_name, "v1.9.2")
 
@@ -266,14 +322,14 @@ class TestSoftwareUpdater(unittest.TestCase):
         self.assertIn("app.check-updates", actions)
 
         # Verify dialog renders both up-to-date and update-available states cleanly
-        dlg = SoftwareUpdateDialog(current_version="1.9.6")
+        dlg = SoftwareUpdateDialog(current_version="1.9.7")
         try:
             rel_same = ReleaseInfo(
-                version="1.9.6",
-                tag_name="v1.9.6",
-                title="ReadAloud v1.9.6",
-                published_at="2026-12-22",
-                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.6",
+                version="1.9.7",
+                tag_name="v1.9.7",
+                title="ReadAloud v1.9.7",
+                published_at="2026-12-23",
+                html_url="https://github.com/Zackarious/ReadAloud/releases/tag/v1.9.7",
                 body="Current release notes",
                 assets=[],
             )

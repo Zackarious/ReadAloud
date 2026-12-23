@@ -18,7 +18,7 @@ import urllib.error
 import subprocess
 from pathlib import Path
 
-VERSION = "1.9.6"
+VERSION = "1.9.7"
 REPO_URL = "https://github.com/Zackarious/ReadAloud"
 RELEASE_TAG = f"v{VERSION}"
 DOWNLOAD_BASE_URL = f"{REPO_URL}/releases/download/{RELEASE_TAG}"
@@ -27,12 +27,12 @@ SLICES = [
     {
         "name": f"ReadAloud-{VERSION}-linux-x86_64.AppImage.001",
         "label": "Part 1 Data Slice",
-        "size_str": "1.8 GB",
+        "size_str": "~1.4 GB",
     },
     {
         "name": f"ReadAloud-{VERSION}-linux-x86_64.AppImage.002",
         "label": "Part 2 Data Slice",
-        "size_str": "535 MB",
+        "size_str": "~1.4 GB",
     },
 ]
 
@@ -86,7 +86,7 @@ def show_prompt_dialog(missing_slices: list[dict]) -> bool:
         f"  • {s['name']} ({s['size_str']})" for s in missing_slices
     )
     prompt_message = (
-        f"ReadAloud requires the complete offline neural voice runtime (~2.3 GB total across 2 parts) "
+        f"ReadAloud requires the complete offline neural voice runtime (~2.8 GB total across 2 balanced parts) "
         f"to synthesize speech without an internet connection.\n\n"
         f"The following required component file(s) are missing from this folder:\n\n"
         f"{missing_text}\n\n"
@@ -494,7 +494,8 @@ class SetupController:
 
             dest = self.dl_dir / s["name"]
             url = f"{DOWNLOAD_BASE_URL}/{s['name']}"
-            part_num = 1 if "001" in s["name"] else 2
+            suffix = s["name"].rsplit(".", 1)[-1]
+            part_num = int(suffix) if suffix.isdigit() else 1
 
             ok = self.download_slice(url, dest, s["label"], part_num, total_parts)
             if not ok or self.cancelled:
@@ -506,10 +507,9 @@ class SetupController:
             self.ui.close()
             return
 
-        # Slices ready, now assemble
-        slice1 = self.found_slices[SLICES[0]["name"]]
-        slice2 = self.found_slices[SLICES[1]["name"]]
-        ok = self.assemble(slice1, slice2, self.assembled_path)
+        # Slices ready, now assemble in numeric order
+        slices = [self.found_slices[s["name"]] for s in SLICES]
+        ok = self.assemble(slices, self.assembled_path)
         if ok and not self.cancelled:
             self.success = True
             create_desktop_entry(self.assembled_path)
@@ -523,6 +523,9 @@ class SetupController:
         subtitle = dest_path.name
 
         speed_tracker = SpeedTracker()
+        max_retries = 5
+        consecutive_errors = 0
+        range_retries = 0
 
         while not self.cancelled:
             if self.paused:
@@ -589,6 +592,8 @@ class SetupController:
                                 f"({fraction * 100:.1f}%) • {speed_str} • ETA: {eta_str}"
                             )
                             self.ui.update_progress(title, subtitle, fraction, status_str)
+                            consecutive_errors = 0
+                            range_retries = 0
 
             except urllib.error.HTTPError as e:
                 if e.code == 416:
@@ -598,6 +603,14 @@ class SetupController:
                         except Exception:
                             pass
                     existing_bytes = 0
+                    range_retries += 1
+                    if range_retries > 2:
+                        show_error_dialog(
+                            "Download Failed",
+                            f"Failed to download {dest_path.name}:\nRepeated HTTP 416 Range errors.\n\n"
+                            f"Please manually download from:\n{url}",
+                        )
+                        return False
                     continue
                 show_error_dialog(
                     "Download Failed",
@@ -605,18 +618,33 @@ class SetupController:
                     f"Please check your internet connection or manually download from:\n{url}",
                 )
                 return False
-            except Exception:
+            except Exception as e:
                 if self.cancelled:
                     return False
                 if self.paused:
                     continue
+                consecutive_errors += 1
+                if consecutive_errors >= max_retries:
+                    show_error_dialog(
+                        "Download Failed",
+                        f"Failed to download {dest_path.name} after {max_retries} attempts:\n{e}\n\n"
+                        f"Please check your internet connection or manually download from:\n{url}",
+                    )
+                    return False
                 time.sleep(2)
 
         return False
 
-    def assemble(self, slice1: Path, slice2: Path, dest_path: Path) -> bool:
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = dest_path.parent / f"{dest_path.name}.assembling"
+    def assemble(self, slices, dest_path: Path, *extra) -> bool:
+        if isinstance(slices, (list, tuple)):
+            slice_paths = [Path(p) for p in slices]
+            out_path = Path(dest_path)
+        else:
+            # Backwards-compatible (slice1, slice2, dest_path) signature
+            slice_paths = [Path(slices), Path(dest_path)]
+            out_path = Path(extra[0])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = out_path.parent / f"{out_path.name}.assembling"
         if temp_path.exists():
             try:
                 temp_path.unlink()
@@ -627,13 +655,13 @@ class SetupController:
         subtitle = "Combining multi-part data slices for first-time launch..."
         self.ui.update_progress(title, subtitle, 0.0, "Preparing runtime assembly...", allow_pause=False)
 
-        total_bytes = slice1.stat().st_size + slice2.stat().st_size
+        total_bytes = sum(s.stat().st_size for s in slice_paths)
         copied_bytes = 0
         block_size = 16 * 1024 * 1024
 
         try:
             with open(temp_path, "wb") as f_out:
-                for s_path in (slice1, slice2):
+                for s_path in slice_paths:
                     with open(s_path, "rb") as f_in:
                         while True:
                             if self.cancelled:
@@ -648,7 +676,7 @@ class SetupController:
                             self.ui.update_progress(title, subtitle, fraction, status_str, allow_pause=False)
 
             os.chmod(temp_path, 0o755)
-            temp_path.replace(dest_path)
+            temp_path.replace(out_path)
             return True
         except Exception as e:
             show_error_dialog("Assembly Failed", f"Failed to assemble AppImage: {e}")

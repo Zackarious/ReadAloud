@@ -212,6 +212,7 @@ a = Analysis(
         'src.navigation_session',
         'src.subtitle_exporter',
         'src.web_article_importer',
+        'src.voice_downloader',
     ],
     hookspath=[],
     hooksconfig={},

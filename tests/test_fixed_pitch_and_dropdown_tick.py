@@ -14,8 +14,8 @@ class TestFixedPitchAndDropdownTick(unittest.TestCase):
     def setUpClass(cls):
         Adw.init()
 
-    def test_all_35_model_pitches_exact(self):
-        """Verify all 35 Piper models match the user's exact required fixed pitches."""
+    def test_all_40_model_pitches_exact(self):
+        """Verify all 40 Piper models match the user's exact required fixed pitches."""
         expected_pitches = {
             "en_GB-alan-low": 1.0,
             "en_GB-alan-medium": 1.2,
@@ -52,9 +52,14 @@ class TestFixedPitchAndDropdownTick(unittest.TestCase):
             "en_US-ryan-high": 1.2,
             "en_US-ryan-low": 0.8,
             "en_US-ryan-medium": 1.2,
+            "en_GB-southern_english_female-medium": 1.2,
+            "en_US-hifi_tts_92-medium": 1.1,
+            "en_US-kathleen-medium": 1.1,
+            "en_US-mike-medium": 1.2,
+            "en_US-reza_ibrahim-medium": 1.2,
         }
 
-        self.assertEqual(len(FIXED_VOICE_PITCHES), 35)
+        self.assertEqual(len(FIXED_VOICE_PITCHES), 40)
         for model_id, expected_pitch in expected_pitches.items():
             self.assertIn(model_id, FIXED_VOICE_PITCHES, f"Missing model: {model_id}")
             self.assertAlmostEqual(

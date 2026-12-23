@@ -63,7 +63,7 @@ class TestAppImageLauncher(unittest.TestCase):
         appimage_dir.mkdir()
         data_dir.mkdir()
 
-        slice_name = "ReadAloud-1.9.6-linux-x86_64.AppImage.001"
+        slice_name = "ReadAloud-1.9.7-linux-x86_64.AppImage.001"
 
         # Initially missing
         found = appimage_launcher.find_slice(slice_name, appimage_dir, data_dir)
@@ -93,6 +93,31 @@ class TestAppImageLauncher(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), b"HEAD_PART_DATA_TAIL_PART_DATA")
         self.assertTrue(os.access(dest, os.X_OK))
 
+    def test_setup_controller_assemble_multiple_slices(self):
+        s1 = self.temp_path / "p.001"
+        s2 = self.temp_path / "p.002"
+        s3 = self.temp_path / "p.003"
+        dest = self.temp_path / "assembled_multi.AppImage"
+        s1.write_bytes(b"ONE_")
+        s2.write_bytes(b"TWO_")
+        s3.write_bytes(b"THREE")
+
+        mock_ui = MagicMock()
+        ctrl = appimage_launcher.SetupController(mock_ui, [], {}, self.temp_path, dest)
+        self.assertTrue(ctrl.assemble([s1, s2, s3], dest))
+        self.assertEqual(dest.read_bytes(), b"ONE_TWO_THREE")
+        self.assertTrue(os.access(dest, os.X_OK))
+
+    def test_download_slice_stops_after_max_retries(self):
+        dest = self.temp_path / "slice.001"
+        ctrl = appimage_launcher.SetupController(MagicMock(), [], {}, self.temp_path, dest)
+        with patch("urllib.request.urlopen", side_effect=OSError("network unreachable")), \
+             patch("time.sleep"), \
+             patch.object(appimage_launcher, "show_error_dialog") as err_dlg:
+            ok = ctrl.download_slice("https://example.invalid/s1", dest, "Part 1", 1, 2)
+        self.assertFalse(ok)
+        self.assertEqual(err_dlg.call_count, 1)
+
     def test_create_desktop_entry(self):
         assembled = self.temp_path / "ReadAloud.AppImage"
         with patch("pathlib.Path.home", return_value=self.temp_path):
@@ -115,7 +140,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_success_with_broken_pipe_zenity(self):
         """Ensure BrokenPipeError on zenity stdin close or write does not crash download."""
-        dest_file = self.temp_path / "ReadAloud-1.9.6-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.9.7-linux-x86_64.AppImage.001"
         payload = b"DOWNLOADED_SLICE_DATA_1234567890"
 
         # Mock urllib response
@@ -151,7 +176,7 @@ class TestAppImageLauncher(unittest.TestCase):
 
     def test_download_file_with_progress_cancelled_by_user(self):
         """Ensure user cancelling zenity stops download cleanly and removes temp file."""
-        dest_file = self.temp_path / "ReadAloud-1.9.6-linux-x86_64.AppImage.001"
+        dest_file = self.temp_path / "ReadAloud-1.9.7-linux-x86_64.AppImage.001"
 
         mock_response = MagicMock()
         mock_response.headers = {"content-length": "1000000"}

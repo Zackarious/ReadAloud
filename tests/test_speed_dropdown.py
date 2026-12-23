@@ -18,8 +18,8 @@ class TestSpeedDropdown(unittest.TestCase):
     def setUpClass(cls):
         Adw.init()
 
-    def test_all_35_model_speeds_exact(self):
-        """Verify all 35 Piper models match the user's exact required Slower, Slow, Normal, Fast, and Super Fast speeds."""
+    def test_all_40_model_speeds_exact(self):
+        """Verify all 40 Piper models match the user's exact required Slower, Slow, Normal, Fast, and Super Fast speeds."""
         expected_speeds = {
             "en_GB-alan-low": (0.6, 0.7, 0.8, 1.0, 1.2),
             "en_GB-alan-medium": (0.8, 0.9, 1.0, 1.2, 1.4),
@@ -56,9 +56,14 @@ class TestSpeedDropdown(unittest.TestCase):
             "en_US-ryan-high": (0.5, 0.6, 0.7, 1.0, 1.3),
             "en_US-ryan-low": (0.5, 0.6, 0.7, 1.0, 1.3),
             "en_US-ryan-medium": (0.5, 0.6, 0.7, 1.0, 1.3),
+            "en_GB-southern_english_female-medium": (0.4, 0.5, 0.7, 0.9, 1.1),
+            "en_US-hifi_tts_92-medium": (0.4, 0.5, 0.7, 0.9, 1.1),
+            "en_US-kathleen-medium": (0.4, 0.5, 0.7, 0.9, 1.1),
+            "en_US-mike-medium": (0.4, 0.5, 0.7, 0.9, 1.1),
+            "en_US-reza_ibrahim-medium": (0.6, 0.7, 0.9, 1.1, 1.3),
         }
 
-        self.assertEqual(len(VOICE_MODEL_SPEEDS), 35)
+        self.assertEqual(len(VOICE_MODEL_SPEEDS), 40)
         for model_id, (slw, sl, n, f, sf) in expected_speeds.items():
             self.assertIn(model_id, VOICE_MODEL_SPEEDS, f"Missing model: {model_id}")
             entry = VOICE_MODEL_SPEEDS[model_id]

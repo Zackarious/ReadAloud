@@ -1,11 +1,18 @@
 ; Inno Setup 6 Script for ReadAloud
-; Generates ReadAloud-1.9.6-Windows-Setup-x64.exe
+; Generates ReadAloud-{#MyAppVersion}-Windows-Setup-x64.exe
 
 #define MyAppName "ReadAloud"
-#define MyAppVersion "1.9.6"
+#define MyAppVersion "1.9.7"
 #define MyAppPublisher "zackarious"
 #define MyAppURL "https://github.com/Zackarious/ReadAloud"
 #define MyAppExeName "ReadAloud.exe"
+
+#ifndef MyDiskSliceSize
+#define MyDiskSliceSize 1400000000
+#endif
+#ifndef MyTotalSlices
+#define MyTotalSlices 2
+#endif
 
 [Setup]
 AppId={{D3F9E17A-5F7B-4B7C-8A9E-3E4F6B8A2C1D}
@@ -20,12 +27,12 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\dist
-OutputBaseFilename=ReadAloud-1.9.6-Windows-Setup-x64
+OutputBaseFilename=ReadAloud-{#MyAppVersion}-Windows-Setup-x64
 SetupIconFile=ReadAloud.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 DiskSpanning=yes
-DiskSliceSize=1800000000
+DiskSliceSize={#MyDiskSliceSize}
 SlicesPerDisk=1
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
@@ -59,7 +66,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [Code]
 const
-  TotalSlices = 2;
+  TotalSlices = {#MyTotalSlices};
 
 var
   DownloadPage: TDownloadWizardPage;
@@ -178,7 +185,7 @@ begin
       begin
         MsgBox(
           'Installation cannot proceed without all required component files.' + #13#10#13#10 +
-          'Please download both setup parts from:' + #13#10 +
+          'Please download all required setup parts from:' + #13#10 +
           '{#MyAppURL}/releases/tag/v{#MyAppVersion}' + #13#10#13#10 +
           'and place them in the same folder before launching Setup.',
           mbInformation, MB_OK);

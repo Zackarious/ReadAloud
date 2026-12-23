@@ -11,7 +11,7 @@ import zipfile
 import subprocess
 from pathlib import Path
 
-VERSION = "1.9.6"
+VERSION = "1.9.7"
 APP_NAME = "ReadAloud"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DIST_DIR = REPO_ROOT / "dist"
@@ -98,7 +98,7 @@ def setup_arm64_runtime():
         "set PYTHONHOME=%~dp0\r\n"
         "set PYTHONPATH=%~dp0;%~dp0\\src;%PYTHONPATH%\r\n"
         "set PATH=%~dp0;%~dp0\\bin;%PATH%\r\n"
-        "python.exe -m src.main 1.9.6 %*\r\n"
+        "python.exe -m src.main 1.9.7 %*\r\n"
         "if errorlevel 1 pause\r\n",
         encoding="utf-8",
     )
@@ -115,20 +115,46 @@ def setup_arm64_runtime():
     if (REPO_ROOT / "build_windows" / "ReadAloud.ico").exists():
         shutil.copy(REPO_ROOT / "build_windows" / "ReadAloud.ico", ARM64_BUNDLE_DIR / "ReadAloud.ico")
 
-    # 7. Create multi-volume split zip using 7z
-    log(f"Creating multi-volume split zip ({ZIP_PREFIX}.001, .002)...")
+    # 7. Create balanced multi-volume split zip (50/50 halves, capped under GitHub's 2 GiB limit)
+    log(f"Creating balanced multi-volume split zip ({ZIP_PREFIX}.001, .002)...")
     out_zip = DIST_DIR / ZIP_PREFIX
     # Remove older slices if any
     for existing in DIST_DIR.glob(f"{ZIP_PREFIX}*"):
         existing.unlink()
 
     cmd = [
-        "7z", "a", "-tzip", "-v1800m",
+        "7z", "a", "-tzip",
         str(out_zip),
         str(ARM64_BUNDLE_DIR),
     ]
     log(f"Running: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
+
+    size = out_zip.stat().st_size
+    if size >= 2_000_000_000:
+        import math
+        chunk = math.ceil(size / 2) if size <= 3_800_000_000 else 1_800_000_000
+        buf_size = 16 * 1024 * 1024
+        with out_zip.open("rb") as f:
+            idx = 1
+            while True:
+                remaining = chunk
+                part_path = DIST_DIR / f"{ZIP_PREFIX}.{idx:03d}"
+                wrote = False
+                with part_path.open("wb") as out:
+                    while remaining > 0:
+                        data = f.read(min(buf_size, remaining))
+                        if not data:
+                            break
+                        out.write(data)
+                        remaining -= len(data)
+                        wrote = True
+                if not wrote:
+                    part_path.unlink(missing_ok=True)
+                    break
+                idx += 1
+        out_zip.unlink()
+        log(f"Split {ZIP_PREFIX} ({size} bytes) into {idx - 1} balanced part(s).")
 
     log("=== Windows ARM64 portable split package ready! ===")
     for f in DIST_DIR.glob(f"{ZIP_PREFIX}*"):

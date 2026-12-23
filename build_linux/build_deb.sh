@@ -7,7 +7,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_DIR="${REPO_ROOT}/build-deb"
 DIST_DIR="${REPO_ROOT}/dist"
 STAGING_DIR="${DIST_DIR}/staging-deb"
-DEB_NAME="readaloud_1.9.6_amd64.deb"
+VERSION="1.9.7"
+DEB_NAME="readaloud_${VERSION}_amd64.deb"
 
 echo "=== Building ReadAloud Debian (.deb) Package ==="
 
@@ -41,31 +42,24 @@ python3 -m venv --system-site-packages "${VENV_DIR}"
     "pathvalidate>=3.3.1" \
     "pypdf>=4.0.0" \
     "beautifulsoup4>=4.12.0" \
-    "requests>=2.31.0" || true
+    "requests>=2.31.0"
 
 # Strip unneeded venv binaries, include headers, and pycache to reduce size
 rm -rf "${VENV_DIR}/bin" "${VENV_DIR}/include" "${VENV_DIR}/share"
 find "${VENV_DIR}" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 find "${VENV_DIR}" -type f -name "*.pyc" -delete 2>/dev/null || true
 
-# 6. Optimize models for GitHub Releases 2.0 GiB ceiling if needed
-# We ensure the 27 distinct speaker personas are bundled, trimming 8 duplicate low/medium variations
-# so that the compressed .deb stays strictly under GitHub's 2,147,483,648 byte (2.0 GiB) API limit.
+# 6. Option C: Keep the .deb lightweight (~150-250 MB) and emit balanced voice packs
+# (< 1.5 GB each, safely under GitHub's 2.0 GiB release asset ceiling).
+# Set BUNDLE_ALL_MODELS=1 to build a legacy full-offline .deb instead.
 MODELS_DIR="${STAGING_DIR}/usr/share/readaloud/models"
 if [ -d "${MODELS_DIR}" ] && [ "${BUNDLE_ALL_MODELS:-0}" != "1" ]; then
-    echo "Pruning duplicate quality models to fit within GitHub's 2.0 GiB limit..."
-    for dup in \
-        en_US-ryan-low.onnx en_US-ryan-low.onnx.json \
-        en_US-ryan-medium.onnx en_US-ryan-medium.onnx.json \
-        en_US-lessac-low.onnx en_US-lessac-low.onnx.json \
-        en_US-lessac-medium.onnx en_US-lessac-medium.onnx.json \
-        en_US-ljspeech-medium.onnx en_US-ljspeech-medium.onnx.json \
-        en_GB-cori-medium.onnx en_GB-cori-medium.onnx.json \
-        en_US-amy-low.onnx en_US-amy-low.onnx.json \
-        en_US-libritts_r-medium.onnx en_US-libritts_r-medium.onnx.json
-    do
-        rm -f "${MODELS_DIR}/${dup}"
-    done
+    echo "Keeping .deb lightweight: building external balanced voice packs in ${DIST_DIR}..."
+    python3 "${SCRIPT_DIR}/build_voice_packs.py" \
+        --models-dir "${MODELS_DIR}" \
+        --out-dir "${DIST_DIR}" \
+        --version "${VERSION}"
+    find "${MODELS_DIR}" -type f \( -iname "*.onnx" -o -iname "*.onnx.json" \) -delete
 fi
 
 # 7. Assemble DEBIAN control directory

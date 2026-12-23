@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="1.9.6"
+VERSION="1.9.7"
 APP_NAME="ReadAloud"
 APPDIR="${REPO_ROOT}/build-appimage/AppDir"
 DIST_DIR="${REPO_ROOT}/dist"
@@ -111,8 +111,7 @@ python3 -m venv "${BUILD_VENV}"
     "pathvalidate>=3.3.1" \
     "pypdf>=3.0.0" \
     "beautifulsoup4>=4.11.0" \
-    "requests>=2.28.0" \
-    "Pillow>=9.0.0"
+    "requests>=2.28.0"
 cp -a "${BUILD_VENV}/lib/python${PY_VER}/site-packages/." "${SITE_PACKAGES}/"
 rm -rf "${SITE_PACKAGES}/pip" "${SITE_PACKAGES}/pip-"*.dist-info \
        "${SITE_PACKAGES}/setuptools" "${SITE_PACKAGES}/setuptools-"*.dist-info \
@@ -241,15 +240,20 @@ ARCH=x86_64 "${APPIMAGETOOL}" --no-appstream "${APPDIR}" "${DIST_DIR}/${APPIMAGE
 chmod +x "${DIST_DIR}/${APPIMAGE_NAME}"
 echo "=== Created AppImage at ${DIST_DIR}/${APPIMAGE_NAME} ==="
 
-# 8. Create Multi-Volume Split Files (1800 MB slices to bypass GitHub release limit)
-echo "=== Splitting AppImage into multi-volume parts (${APPIMAGE_NAME}.001, .002) ==="
+# 8. Create Balanced Multi-Volume Split Files (50/50 halves, capped under GitHub's 2 GiB limit)
+echo "=== Splitting AppImage into balanced multi-volume parts (${APPIMAGE_NAME}.001, .002) ==="
 (
     cd "${DIST_DIR}"
     rm -f "${APPIMAGE_NAME}."*
-    split -b 1800M -a 3 --numeric-suffixes=1 "${APPIMAGE_NAME}" "${APPIMAGE_NAME}."
     SIZE_BYTES=$(stat -c%s "${APPIMAGE_NAME}")
     if [ "${SIZE_BYTES}" -ge 2000000000 ]; then
-        echo "AppImage is ${SIZE_BYTES} bytes (> 2 GB limit). Retaining split volumes for GitHub Release."
+        if [ "${SIZE_BYTES}" -le 3800000000 ]; then
+            echo "AppImage is ${SIZE_BYTES} bytes (> 2 GB limit). Splitting into 2 equal halves..."
+            split -n 2 -a 3 --numeric-suffixes=1 "${APPIMAGE_NAME}" "${APPIMAGE_NAME}."
+        else
+            echo "AppImage is ${SIZE_BYTES} bytes (> 3.8 GB). Splitting into 1800 MB chunks..."
+            split -b 1800M -a 3 --numeric-suffixes=1 "${APPIMAGE_NAME}" "${APPIMAGE_NAME}."
+        fi
         rm -f "${APPIMAGE_NAME}"
     fi
 )

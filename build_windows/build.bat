@@ -89,6 +89,7 @@ if defined ISCC_PATH (
         echo Setup Installer successfully generated in %REPO_ROOT%\dist\
     ) else (
         echo Error: Inno Setup compilation failed.
+        exit /b %ERRORLEVEL%
     )
 ) else (
     echo.

@@ -832,6 +832,10 @@
         <attribute name="action">app.toggle-bubble</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">Download Offline _Voices…</attribute>
+        <attribute name="action">app.download-voices</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Check for _Updates…</attribute>
         <attribute name="action">app.check-updates</attribute>
       </item>
