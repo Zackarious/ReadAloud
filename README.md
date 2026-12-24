@@ -77,11 +77,14 @@ Even long articles and dense documents are comfortable to read along with. ReadA
   <img src="data/screenshots/07-speech-generation-countdown-hud.png" alt="Real-Time Speech Generation Countdown HUD" width="560"/>
 </p>
 
-Interactive reading starts almost instantaneously—ReadAloud synthesizes the opening sentence first and begins speaking right away (typically in under half a second) while preparing the rest of your document smoothly in the background. When exporting full audio files (or preparing heavy voice models on slower hardware), a clean, see-through status display appears on screen with a live percentage and a simple countdown in seconds, so you always know how soon the task will finish.
+As of **Version 1.9**, ReadAloud starts reading almost instantly—no more waiting for an entire article or chapter to finish preparing before you hear a word. It generates the very first sentence right away (typically in under a second) and begins speaking immediately while quietly preparing the rest of your text in the background. It also keeps your favorite voice warmed up and ready in memory, so pressing **Play** feels snappy every time.
 
-Alongside the countdown, a smooth loading spinner and progress bar give you clear visual confirmation that the app is actively working on your document without getting in the way.
+To speed things up even more, **Version 1.9** also introduced smart **CPU and GPU (graphics card) generation**:
 
-If you change your mind or select the wrong passage, you are always in control. Click the Cancel button at any time to stop generation immediately and return straight to your text.
+- **Multi-Core CPU Speed**: Instead of relying on just one part of your computer's processor, ReadAloud automatically shares the workload across multiple CPU cores when preparing `low` and `medium` voices—making long articles and book chapters finish noticeably faster (while giving larger `high`-quality voices your processor's full focus so they stay smooth and responsive).
+- **Optional GPU (Graphics Card) Acceleration**: If your computer has a compatible graphics card—such as a DirectX 12 card on **Windows** or an NVIDIA card on **Linux**—ReadAloud can use it to help generate speech even faster. It runs a quick safety check automatically and quietly falls back to your CPU if your graphics driver isn't supported, so playback always works reliably. You can leave this on **Auto (Recommended)** or switch between **GPU** and **CPU Only** anytime from the **Hardware Acceleration** menu.
+
+When saving full audio files (or preparing heavy voice models on slower computers), a clean, see-through status display appears on screen with a loading spinner, progress bar, live percentage, and a simple countdown in seconds so you always know how soon the task will finish. If you change your mind or picked the wrong passage, click the **Cancel** button (or press `Escape`) at any time—added in **Version 1.8.5**—to stop generation immediately and return straight to your text.
 
 ---
 
